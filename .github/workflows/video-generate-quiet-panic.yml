@@ -1,0 +1,358 @@
+name: Quiet Panic generation (cloud, scheduled + manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Set by the scheduler Worker; leave empty for a manual run (the same-day guard applies only to scheduled and Worker runs)'
+        required: false
+        type: string
+      set_number:
+        description: 'LEGO set number to render (must be in-stock/priced at MyBrickHouse or Toycra, and not already claimed in quiet_panic_posts -- see select_quiet_panic_candidate.py)'
+        required: false
+        type: string
+      segments_json:
+        description: 'OPTIONAL: hand-authored segment script as a JSON array (text/target_duration/voice/sfx_tag per segment), same schema as the VID-QP-01 brief (private repository) section 6. Leave blank to auto-generate via script-gen (fresh mode) instead.'
+        required: false
+        type: string
+      reworked_from:
+        description: 'OPTIONAL: quiet_panic_posts row id this render is a human-finalized rework of. When set, the normal "set_number not already claimed" eligibility check is skipped -- a rework is BY DEFINITION for an already-claimed set. Leave blank for a fresh candidate.'
+        required: false
+        type: string
+      rerender_id:
+        description: 'OPTIONAL: quiet_panic_posts.id to re-render IN PLACE with a corrected segments_json (fresh TTS/SFX/render/gates -- same row id/sequence_number, only content refreshed, never a new row). When set, segments_json is REQUIRED and set_number/reworked_from are ignored entirely -- this bypasses candidate selection/eligibility altogether, same as reworked_from does, but updates the existing row instead of inserting a new one.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  quota-gate:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: video-generate-quiet-panic
+      needs: 'read,write,upload'
+    secrets: inherit
+
+  same-day:
+    needs: [quota-gate]
+    if: needs.quota-gate.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 3" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/same-day-guard.mjs video-generate-quiet-panic.yml "$GITHUB_RUN_ID" "${{ github.event_name }}" "${{ inputs.source }}" >> "$GITHUB_OUTPUT"
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+
+  generate:
+    needs: [quota-gate, same-day]
+    if: needs.quota-gate.outputs.proceed == 'true' && needs.same-day.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      G19_TERMS: ${{ secrets.G19_TERMS }}  # G19 term list (never in the repo); gates fail closed without it
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/video/requirements.txt
+
+      - name: Install ffmpeg
+        timeout-minutes: 8
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg
+          QUIET
+
+      - name: Task 7
+        id: validate
+        if: inputs.rerender_id == ''
+        working-directory: scripts/video
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SET_NUMBER: ${{ inputs.set_number }}
+          SEGMENTS_JSON: ${{ inputs.segments_json }}
+          REWORKED_FROM: ${{ inputs.reworked_from }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          python - <<'PYEOF'
+          import json
+          import os
+          import sys
+
+          import select_quiet_panic_candidate as sel
+
+          set_number = os.environ.get('SET_NUMBER', '').strip()
+          segments_json_raw = os.environ.get('SEGMENTS_JSON', '').strip()
+          reworked_from = os.environ.get('REWORKED_FROM', '').strip()
+
+          if reworked_from:
+              # A rework is BY DEFINITION for an already-claimed set --
+              # check_set_number()'s "not already claimed" eligibility
+              # check does not apply here (added 2026-08-24, Kakamora's
+              # human-finalized rework -- the normal fresh-candidate path
+              # has no way to render a rework at all). price_inr comes
+              # from the ORIGINAL row being reworked, matching
+              # rework_quiet_panic.py's rework_one()'s own convention
+              # (same real candidate data as the original), not a fresh
+              # store_prices lookup.
+              sb = sel.get_supabase()
+              orig = sb.table('quiet_panic_posts').select('set_number,set_title,price_inr').eq('id', reworked_from).limit(1).execute()
+              if not orig.data:
+                  print(f"ERROR: reworked_from row {reworked_from!r} not found in quiet_panic_posts", file=sys.stderr)
+                  sys.exit(1)
+              orig_row = orig.data[0]
+              set_number = orig_row['set_number']
+              set_row = sb.table('sets').select('name,theme,pieces,image_url').eq('set_number', set_number).limit(1).execute()
+              if not set_row.data:
+                  print(f"ERROR: set_number {set_number!r} not found in sets table", file=sys.stderr)
+                  sys.exit(1)
+              s = set_row.data[0]
+              result = {
+                  'set_number': set_number,
+                  'set_title': orig_row['set_title'],
+                  'price_inr': orig_row['price_inr'],
+                  'theme': s['theme'],
+                  'pieces': s['pieces'],
+                  'image_url': s['image_url'],
+              }
+              print(f"reworked_from={reworked_from} -- using original row's set_number/price_inr, catalog's theme/pieces/image_url.")
+          elif set_number:
+              result = sel.check_set_number(set_number)
+              if not result.get('eligible'):
+                  print(f"ERROR: set_number {set_number!r} is not eligible: {result.get('reason')}", file=sys.stderr)
+                  sys.exit(1)
+          else:
+              # Scheduled run (cron) -- workflow_dispatch's `inputs` context
+              # does not exist for schedule-triggered runs, so SET_NUMBER
+              # comes through as an empty string, not absent. Auto-select
+              # the next eligible candidate instead of failing.
+              print('No set_number provided (scheduled run) -- auto-selecting next eligible candidate...')
+              candidates = sel.select_candidates(limit=1)
+              if not candidates:
+                  print('No eligible candidates found right now -- nothing to render this run.')
+                  # No candidate.json gets written below -- the Render step
+                  # must not run against a nonexistent file. Flagging this
+                  # explicitly via GITHUB_OUTPUT rather than letting the
+                  # next step fail on a missing file (found 2026-08-01,
+                  # while wiring the review-ready notification).
+                  gh_output = os.environ.get('GITHUB_OUTPUT')
+                  if gh_output:
+                      with open(gh_output, 'a') as f:
+                          f.write('no_candidate=true\n')
+                  sys.exit(0)
+              result = candidates[0]
+              set_number = result['set_number']
+
+          candidate_entry = {
+              'set_number': result['set_number'],
+              'set_title': result['set_title'],
+              'price_inr': result['price_inr'],
+              'pieces': result.get('pieces'),
+              'theme': result.get('theme'),
+              'image_url': result['image_url'],
+          }
+          if reworked_from:
+              candidate_entry['reworked_from'] = reworked_from
+          if segments_json_raw:
+              candidate_entry['segments'] = json.loads(segments_json_raw)
+              print('Hand-authored segments_json provided -- render will use it as-is.')
+          else:
+              print('No segments_json provided -- render will call script-gen (fresh mode) automatically.')
+
+          candidate = [candidate_entry]
+
+          with open('candidate.json', 'w') as f:
+              json.dump(candidate, f, indent=2)
+
+          print(f"Assembled candidate.json for {result['set_title']} (#{set_number}), price_inr={result['price_inr']}")
+          PYEOF
+          QUIET
+      - name: Task 8
+        timeout-minutes: 2
+        continue-on-error: true
+        working-directory: scripts/video
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          python day_ai_total.py
+          QUIET
+
+      - name: Task 9
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q5" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2_qp_condensed.md codex/BOI_Codex_v2_qp_trimmed.md prompts/quiet-panic-system.txt prompts/quiet-panic-persona.txt prompts/quiet-panic-reference-scripts.json
+          QUIET
+
+      - name: Task 10
+        id: render
+        if: steps.validate.outputs.no_candidate != 'true'
+        working-directory: scripts/video
+        env:
+          BOI_CODEX_QP_CONDENSED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_condensed.md
+          BOI_CODEX_QP_TRIMMED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_trimmed.md
+          BOI_QUIET_PANIC_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-system.txt
+          BOI_QUIET_PANIC_PERSONA_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-persona.txt
+          BOI_QP_REFERENCE_SCRIPTS_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-reference-scripts.json
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ELEVENLABS_API_KEY_ASMR: ${{ secrets.ELEVENLABS_API_KEY_ASMR }}
+          GEMINI_SOCIAL_API_KEY: ${{ secrets.GEMINI_SOCIAL_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          BRICKSET_API_KEY: ${{ secrets.BRICKSET_API_KEY }}
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+          RERENDER_ID: ${{ inputs.rerender_id }}
+          RERENDER_SEGMENTS_JSON: ${{ inputs.segments_json }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          if [ -n "$RERENDER_ID" ]; then
+            echo "$RERENDER_SEGMENTS_JSON" > rerender_segments.json
+            python generate_quiet_panic_video.py --rerender-id "$RERENDER_ID" --rerender-segments rerender_segments.json
+          else
+            python generate_quiet_panic_video.py --test-batch candidate.json
+          fi
+          QUIET
+      - name: Task 11
+        if: steps.render.outputs.status == 'pending_approval' || steps.render.outputs.status == 'script_gen_exhausted' || steps.render.outputs.status == 'held_for_review'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Task 12
+        if: steps.render.outputs.status == 'pending_approval' || steps.render.outputs.status == 'script_gen_exhausted' || steps.render.outputs.status == 'held_for_review'
+        run: npm ci
+
+      - name: Task 13
+        if: steps.render.outputs.status == 'pending_approval'
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
+          NOTIFY_TYPE: custom
+          SUBJECT: "Quiet Panic video ready for review: ${{ steps.render.outputs.set_title }} (#${{ steps.render.outputs.set_number }})"
+          BODY: |
+            A new Quiet Panic video passed all gates and is ready for your review.
+
+            Set: ${{ steps.render.outputs.set_title }} (#${{ steps.render.outputs.set_number }})
+            Price: Rs.${{ steps.render.outputs.price_inr }}
+            Row id: ${{ steps.render.outputs.post_id }}
+
+            Watch it here:
+            ${{ steps.render.outputs.storage_url }}
+
+            Watch this, then tell Claude "approved" or "rejected: <reason>" in chat.
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" <<'QUIET'
+          set +o pipefail
+          node scripts/workflow-failure-notify.mjs
+          QUIET
+
+      - name: Task 14
+        if: steps.render.outputs.status == 'held_for_review'
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
+          NOTIFY_TYPE: custom
+          SUBJECT: "Quiet Panic HELD for manual review (coherence judge unavailable): ${{ steps.render.outputs.set_title }} (#${{ steps.render.outputs.set_number }})"
+          BODY: |
+            A new Quiet Panic video passed every gate it could be checked on,
+            but the LLM coherence judge returned no verdict, so the script was
+            NOT auto-passed. The row is publish_blocked until you judge it.
+
+            Set: ${{ steps.render.outputs.set_title }} (#${{ steps.render.outputs.set_number }})
+            Price: Rs.${{ steps.render.outputs.price_inr }}
+            Row id: ${{ steps.render.outputs.post_id }}
+
+            Watch it here:
+            ${{ steps.render.outputs.storage_url }}
+
+            If the script is coherent, tell Claude "approved with override"
+            (sets gate_override=true + a reason); otherwise "rejected: <reason>".
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
+          set +o pipefail
+          node scripts/workflow-failure-notify.mjs
+          QUIET
+
+      - name: Task 15
+        if: steps.render.outputs.status == 'script_gen_exhausted'
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
+          NOTIFY_TYPE: custom
+          SUBJECT: "Quiet Panic: no video produced this run (${{ steps.render.outputs.set_title }})"
+          BODY: |
+            This run fired but produced no video -- not a crash, just every
+            script-gen attempt failing the pre-TTS word-budget/verdict-reason
+            check for this set.
+
+            Set: ${{ steps.render.outputs.set_title }} (#${{ steps.render.outputs.set_number }})
+            Attempts: ${{ steps.render.outputs.attempts }} (all failed, zero ElevenLabs cost incurred)
+
+            Per-attempt detail:
+            ${{ steps.render.outputs.attempts_detail }}
+
+            This set stays eligible and may be picked up again next run. If
+            the same set (or sets in general) keeps hitting this, it's worth
+            a closer look at the script-gen prompt calibration rather than
+            bad luck.
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" <<'QUIET'
+          set +o pipefail
+          node scripts/workflow-failure-notify.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

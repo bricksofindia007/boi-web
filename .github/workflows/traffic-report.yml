@@ -1,0 +1,34 @@
+name: Traffic report (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'How many days back'
+        default: '14'
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: psql --version
+      - name: Task 2
+        env:
+          DATABASE_URL: ${{ secrets.CI_READONLY_DB_URL }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          set -eu
+          case "$DAYS" in ''|*[!0-9]*) echo "days must be a number"; exit 1;; esac
+          psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -P pager=off -c "
+            select metric_date, views as sessions,
+                   (raw->>'ga4_sessions_real_visitors')::int as real_visitors,
+                   (raw->>'ga4_sessions_sg_direct_chrome')::int as sg_direct_chrome,
+                   reach as active_users, pulled_at::date as pulled
+            from growth.platform_metrics_daily
+            where platform = 'website' and metric_date >= current_date - $DAYS
+            order by metric_date" | tee report.txt
+          { echo '## GA4 website traffic (growth.platform_metrics_daily)'; echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

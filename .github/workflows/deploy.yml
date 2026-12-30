@@ -1,0 +1,30 @@
+name: Build & Deploy to Netlify (inert — see below)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "package-lock.json"
+      - "next.config.mjs"
+      - "tailwind.config.ts"
+      - "postcss.config.mjs"
+      - "tsconfig.json"
+      - "netlify.toml"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  record-of-intent:
+    name: No-op (deploys happen via Netlify's native git integration)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: No-op
+        run: echo "This workflow no longer builds or deploys anything. Netlify's native git integration handles production deploys directly on push to main -- see this file's header comment for why."

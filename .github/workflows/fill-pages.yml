@@ -1,0 +1,79 @@
+name: fill-pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which site: staging or live (each has its fixed address)"
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - live
+      mode:
+        description: "all: every page in the sitemap. changed: the pages whose prices, stock or shop changed since the time below"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - changed
+      since:
+        description: "changed mode only: the time the price run started (ISO, UTC)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fill-pages-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  fill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+          paths: scripts/ci/fill-pages.mjs scripts/ci/fill-pages.node.mjs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Task 4
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          FILL_TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [ "$FILL_TARGET" = "live" ]; then WORKER=bricks-of-india; else WORKER=bricks-of-india-staging; fi
+          VERSION="$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER/deployments" \
+            | jq -r '.result.deployments | sort_by(.created_on) | last | [.versions[] | select(.percentage == 100) | .version_id] | if length == 1 then .[0] else empty end')"
+          if [ -z "$VERSION" ]; then echo "no single live version for the target; stopped"; exit 1; fi
+          echo "FILL_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Task 5
+        env:
+          FILL_TARGET: ${{ inputs.target }}
+          FILL_MODE: ${{ inputs.mode }}
+          FILL_SINCE: ${{ inputs.since }}
+          SIGN_IN_HASH_KEY: ${{ secrets.SIGN_IN_HASH_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "$FILL_TARGET" = "live" ]; then SITE_URL=https://bricksofindia.com; else SITE_URL=https://staging-edge.bricksofindia.com; fi
+          SITE_URL="$SITE_URL" node scripts/ci/fill-pages.mjs

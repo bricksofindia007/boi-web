@@ -1,0 +1,106 @@
+name: BOI Social Automation
+
+on:
+  workflow_dispatch:         # Manual trigger for testing, and the Worker's dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  quota-gate:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: social-automation
+      needs: 'upload'
+    secrets: inherit
+
+  post:
+    needs: [quota-gate]
+    if: needs.quota-gate.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      G19_TERMS: ${{ secrets.G19_TERMS }}  # G19 term list (never in the repo); gates fail closed without it
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Task 5
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-social-${{ runner.os }}-ffmpeg-libgl1-libglib2
+
+      - name: Install system dependencies
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0
+          QUIET
+      - name: Install Python dependencies
+        run: pip install -r social-automation/requirements.txt
+
+      - name: Task 8
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2.md prompts/social-system.txt prompts/caption-scope-note.txt prompts/caption-disclaimer.txt
+          QUIET
+
+      - name: Task 9
+        working-directory: social-automation
+        env:
+          BOI_CODEX_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2.md
+          BOI_SOCIAL_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/social-system.txt
+          BOI_SOCIAL_SCOPE_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/caption-scope-note.txt
+          BOI_SOCIAL_DISCLAIMER_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/caption-disclaimer.txt
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          python -m unittest test_indian_price -v
+          QUIET
+
+      - name: Task 10
+        working-directory: social-automation
+        env:
+          BOI_CODEX_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2.md
+          BOI_SOCIAL_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/social-system.txt
+          BOI_SOCIAL_SCOPE_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/caption-scope-note.txt
+          BOI_SOCIAL_DISCLAIMER_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/caption-disclaimer.txt
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+          BRICKSET_API_KEY: ${{ secrets.BRICKSET_API_KEY }}
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          python pipeline.py
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

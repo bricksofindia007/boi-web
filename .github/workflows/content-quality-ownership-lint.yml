@@ -1,0 +1,37 @@
+name: Lint content_quality_issues Ownership
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/content-quality-ownership-lint.yml'
+      - '.github/actions/private-files/action.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ownership-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/lint-check-name-ownership.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

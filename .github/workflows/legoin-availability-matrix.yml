@@ -1,0 +1,59 @@
+name: lego.in availability matrix (read-only, #450)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Task 4
+        run: npm ci
+
+      - name: Task 5
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          node scripts/probes/legoin-availability-matrix.mjs --out out/matrix-node
+          QUIET
+
+      - name: Task 6
+        env:
+          MATRIX_RUNTIME: tsx
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          npx tsx scripts/probes/legoin-availability-matrix.mjs --out out/matrix-tsx
+          QUIET
+
+      - name: Task 7
+        if: always()
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        continue-on-error: true
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          bash scripts/ci/push-to-boi-ops.sh out legoin-matrix/${{ github.run_id }}
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+

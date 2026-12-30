@@ -1,0 +1,43 @@
+name: anon-probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [b4-anon-audit]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Anonymous access probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Task 4
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/audit/anon-probe.mjs | tee probe.txt
+          {
+            echo '```'
+            cat probe.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

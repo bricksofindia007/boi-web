@@ -1,0 +1,286 @@
+name: Build & Deploy to Cloudflare Workers
+
+on:
+  workflow_dispatch:
+    inputs:
+      emergency_class:
+        description: 'none, or outage / security for an emergency override (approval still required)'
+        type: choice
+        options: [none, outage, security]
+        default: none
+      emergency_reason:
+        description: 'Required with an override: what is broken or exposed (20+ characters)'
+        type: string
+        default: ''
+      release_reason:
+        description: 'measured (default: staging measurement must pass) or owner-approved direct release (skips only the staging measurement; the checks and the approval still apply)'
+        type: choice
+        options: [measured, owner-approved direct release]
+        default: measured
+      rollback_version:
+        description: 'Rollback version, typed from the live Cloudflare version at dispatch (never stored in the repo)'
+        type: string
+        required: true
+
+concurrency:
+  group: deploy-cloudflare-production
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-gate:
+    name: Deploy gate (checks and measurement)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Task 4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEPLOY_SHA: ${{ github.sha }}
+          ROLLBACK_TARGET: ${{ inputs.rollback_version }}
+          RELEASE_REASON: ${{ inputs.release_reason }}
+          EMERGENCY_CLASS: ${{ inputs.emergency_class }}
+          EMERGENCY_REASON: ${{ inputs.emergency_reason }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/deploy-gate.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+
+  deploy:
+    name: Build and deploy (Next.js + OpenNext Cloudflare)
+    needs: deploy-gate
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_SUPABASE_URL:       ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY:  ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY:      ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      NEXT_PUBLIC_SITE_URL:           https://bricksofindia.com
+      NEXT_PUBLIC_GA_MEASUREMENT_ID:  ${{ secrets.NEXT_PUBLIC_GA_MEASUREMENT_ID }}
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+    steps:
+      - name: Task 1
+        if: inputs.emergency_class != 'none'
+        env:
+          EMERGENCY_CLASS: ${{ inputs.emergency_class }}
+          EMERGENCY_REASON: ${{ inputs.emergency_reason }}
+        run: |
+          echo "EMERGENCY OVERRIDE (${EMERGENCY_CLASS}) approved in the production environment: ${EMERGENCY_REASON}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Task 2
+        if: inputs.release_reason == 'owner-approved direct release'
+        env:
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+        run: |
+          echo "OWNER-APPROVED DIRECT RELEASE: staging measurement skipped; rollback to ${ROLLBACK_VERSION}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Task 7
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/drafting-text.ts prompts/news-writer-rules.json
+          QUIET
+
+      - name: Task 8
+        env:
+          BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          node scripts/build/write-drafting-text.mjs
+          QUIET
+
+      - name: Task 9
+        env:
+          BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          node scripts/build/write-news-writer-rules.mjs
+          QUIET
+
+      - name: Next.js build
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          npm run build
+          QUIET
+
+      - name: OpenNext Cloudflare build
+        env:
+          BOI_PRODUCTION_NO_STORAGE: '1'
+          NEXT_PUBLIC_BOI_NO_STORAGE: '1'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" <<'QUIET'
+          set +o pipefail
+          npx opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
+          QUIET
+
+      - name: Task 12
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/release-static-store
+          key: release-static-prod-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            release-static-prod-
+
+      - name: Task 13
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" <<'QUIET'
+          set +o pipefail
+          node .github/scripts/keep-release-files.mjs copy --store "$RUNNER_TEMP/release-static-store" --static .open-next/assets/_next/static --build-id "$(cat .open-next/assets/BUILD_ID 2>/dev/null || true)"
+          QUIET
+
+      - name: Task 14
+        env:
+          BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
+          BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
+          set +o pipefail
+          node scripts/build/check-drafting-text.mjs .open-next/assets .next/static
+          QUIET
+
+      - name: Task 15
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" <<'QUIET'
+          set +o pipefail
+          node .github/scripts/keep-release-files.mjs store --store "$RUNNER_TEMP/release-static-store" --build-id "$(cat .open-next/assets/BUILD_ID 2>/dev/null || true)" --from .next/static
+          QUIET
+
+      - name: Task 16
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/release-static-store
+          key: release-static-prod-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Task 17
+        env:
+          CLOUDFLARE_API_TOKEN:   ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID:  ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SIGN_IN_HASH_KEY:       ${{ secrets.SIGN_IN_HASH_KEY }}
+          GOOGLE_CLIENT_ID:       ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET:   ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          TURNSTILE_SECRET_KEY:   ${{ secrets.TURNSTILE_SECRET_KEY }}
+          SECRETS_FILE:           ${{ runner.temp }}/worker-secrets.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 17" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/worker-secrets.mjs production
+          QUIET
+      - name: wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN:   ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID:  ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 18" <<'QUIET'
+          set +o pipefail
+          if [ -s "$RUNNER_TEMP/worker-secrets.json" ]; then npx wrangler deploy --secrets-file "$RUNNER_TEMP/worker-secrets.json"; else npx wrangler deploy; fi
+          QUIET
+      - name: Task 19
+        if: always()
+        run: rm -f "$RUNNER_TEMP/worker-secrets.json"
+
+      - name: Task 20
+        env:
+          BOI_MONITOR_KEY: ${{ secrets.BOI_MONITOR_KEY }}
+        run: |
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 20" <<'QUIET'
+          set +o pipefail
+          FAIL=0
+          UNVERIFIED=0
+          for host in bricksofindia.com www.bricksofindia.com; do
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://$host/")
+            if [ "$HTTP_STATUS" = "301" ] || [ "$HTTP_STATUS" = "308" ]; then
+              echo "OK: http://$host -> HTTP $HTTP_STATUS (redirect)"
+            elif [ "$HTTP_STATUS" = "403" ]; then
+              echo "CHECKED OUTSIDE THE RUNNER: http://$host (runner blocked)"
+            else
+              echo "::error::http://$host did not redirect to https (got HTTP $HTTP_STATUS, expected 301/308)"
+              FAIL=1
+            fi
+          done
+
+          HTTPS_STATUS=$(curl -s -H "X-BOI-Monitor: $BOI_MONITOR_KEY" -o /dev/null -w "%{http_code}" "https://bricksofindia.com/")
+          if [ "$HTTPS_STATUS" = "200" ]; then
+            echo "OK: https://bricksofindia.com/ -> HTTP 200"
+          elif [ "$HTTPS_STATUS" = "403" ]; then
+            echo "UNVERIFIED: https://bricksofindia.com/ -> HTTP 403 from the runner (runner blocked, not a site answer)"
+            UNVERIFIED=$((UNVERIFIED+1))
+          else
+            echo "::error::https://bricksofindia.com/ returned HTTP $HTTPS_STATUS, expected 200"
+            FAIL=1
+          fi
+
+          WWW=$(curl -s -H "X-BOI-Monitor: $BOI_MONITOR_KEY" -o /dev/null -w "%{http_code} %{redirect_url}" "https://www.bricksofindia.com/")
+          WWW_STATUS=${WWW%% *}
+          WWW_TARGET=${WWW#* }
+          if { [ "$WWW_STATUS" = "301" ] || [ "$WWW_STATUS" = "308" ]; } && [ "$WWW_TARGET" = "https://bricksofindia.com/" ]; then
+            echo "OK: https://www.bricksofindia.com/ -> HTTP $WWW_STATUS to https://bricksofindia.com/"
+          elif [ "$WWW_STATUS" = "403" ]; then
+            echo "UNVERIFIED: https://www.bricksofindia.com/ -> HTTP 403 from the runner (runner blocked, not a site answer)"
+            UNVERIFIED=$((UNVERIFIED+1))
+          else
+            echo "::error::https://www.bricksofindia.com/ returned HTTP $WWW_STATUS to '$WWW_TARGET', expected 301/308 to https://bricksofindia.com/"
+            FAIL=1
+          fi
+          echo "Smoke test result: FAIL=$FAIL UNVERIFIED=$UNVERIFIED (UNVERIFIED checks need the laptop check in the evidence folder)"
+          if [ "$UNVERIFIED" -gt 0 ]; then
+            echo "::error::$UNVERIFIED smoke check(s) UNVERIFIED (runner blocked); the step fails until they are checked from outside the runner"
+            FAIL=1
+          fi
+          exit $FAIL
+          QUIET
+      - name: Task 21
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          MODE: apply
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 21" <<'QUIET'
+          set +o pipefail
+          CURRENT_BUILD_ID="$(cat .open-next/assets/BUILD_ID)" node scripts/ci/r2-prune-builds.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

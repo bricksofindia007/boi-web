@@ -1,0 +1,82 @@
+name: Store price age (daily, read-only)
+
+on:
+  schedule:
+    - cron: '40 3 * * *'   # daily 03:40 UTC, after the scrape window
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-age-daily
+  cancel-in-progress: false
+
+jobs:
+  age:
+    name: Check price age per store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      CI_READONLY_DB_URL: ${{ secrets.CI_READONLY_DB_URL }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Task 4
+        id: age
+        continue-on-error: true
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" 18bf417aeb0a8781ff6cf16915ad285051cc7dd8 scripts/store-age-check.mjs
+          QUIET
+
+      - name: Task 5
+        if: steps.age.outcome == 'failure'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          npm ci --no-audit --no-fund
+          QUIET
+
+      - name: Send failure alert
+        if: steps.age.outcome == 'failure'
+        continue-on-error: true
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL:    ${{ secrets.BRIEF_EMAIL }}
+          WORKFLOW_NAME:  store-age-daily
+          STEP_OUTCOMES:  '{"Newest price per store must be under 36 hours old": "${{ steps.age.outcome }}"}'
+          EXTRA_DETAIL:   'A store has had no new price for more than 36 hours. Check the scrape runs for that store and the store site.'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
+          node scripts/workflow-failure-notify.mjs
+          QUIET
+
+      - name: Task 7
+        if: steps.age.outcome == 'failure'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          echo "::error::a store has no price newer than 36 hours; alert email already sent"
+          exit 1
+          QUIET
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

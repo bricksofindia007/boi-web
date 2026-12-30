@@ -1,0 +1,161 @@
+name: Staging Worker (bricks-of-india-staging)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cloudflare-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    name: Build and deploy staging Worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+      NEXT_PUBLIC_SITE_URL: https://staging-edge.bricksofindia.com
+      BOI_STAGING: '1'
+      NEXT_PUBLIC_BOI_NO_STORAGE: '1'
+      BOI_STAGING_SWITCHES: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Task 5
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          npx wrangler r2 bucket create bricksofindia-next-cache-staging || echo "R2 bucket exists or create skipped"
+          QUIET
+      - name: Task 6
+        env:
+          STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          if printf '%s' "$STAGING_SUPABASE_URL" | grep -q 'hqpaiarhmiocmjrzjhtw'; then echo "staging URL is the production project; stopped"; exit 1; fi
+          node -e 'const k=process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY||""; let r=""; try { r=JSON.parse(Buffer.from(k.split(".")[1]||"","base64url").toString()).ref||""; } catch (e) {} if (r==="hqpaiarhmiocmjrzjhtw") { console.log("service key is for the production project; stopped"); process.exit(1); } if (!r) { console.log("service key has no project ref; stopped"); process.exit(1); } console.log("staging project checks passed (values not printed)");'
+          QUIET
+      - name: Staging robots, keep crawlers out (staging build only)
+        run: cp scripts/ci/robots-staging.txt public/robots.txt
+      - name: Task 8
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/drafting-text.ts prompts/news-writer-rules.json
+          QUIET
+
+      - name: Task 9
+        env:
+          BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          node scripts/build/write-drafting-text.mjs
+          QUIET
+
+      - name: Task 10
+        env:
+          BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          node scripts/build/write-news-writer-rules.mjs
+          QUIET
+
+      - name: Next.js build (public values only; staging service key for the sitemap prerender)
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" <<'QUIET'
+          set +o pipefail
+          npm run build
+          QUIET
+      - name: OpenNext Cloudflare build
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 12" <<'QUIET'
+          set +o pipefail
+          npx opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
+          QUIET
+      - name: Task 13
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/release-static-store
+          key: release-static-staging-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            release-static-staging-
+      - name: Task 14
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
+          set +o pipefail
+          node .github/scripts/keep-release-files.mjs copy --store "$RUNNER_TEMP/release-static-store" --static .open-next/assets/_next/static --build-id "$(cat .open-next/assets/BUILD_ID 2>/dev/null || true)"
+          QUIET
+      - name: Task 15
+        env:
+          BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
+          BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" <<'QUIET'
+          set +o pipefail
+          node scripts/build/check-drafting-text.mjs .open-next/assets .next/static
+          QUIET
+      - name: Task 16
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 16" <<'QUIET'
+          set +o pipefail
+          node .github/scripts/keep-release-files.mjs store --store "$RUNNER_TEMP/release-static-store" --build-id "$(cat .open-next/assets/BUILD_ID 2>/dev/null || true)" --from .next/static
+          QUIET
+      - name: Task 17
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/release-static-store
+          key: release-static-staging-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Task 18
+        env:
+          CLOUDFLARE_API_TOKEN:   ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID:  ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SIGN_IN_HASH_KEY:       ${{ secrets.SIGN_IN_HASH_KEY }}
+          GOOGLE_CLIENT_ID:       ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET:   ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          TURNSTILE_SECRET_KEY:   ${{ secrets.TURNSTILE_SECRET_KEY }}
+          RESEND_API_KEY:         ${{ secrets.RESEND_API_KEY }}
+          SECRETS_FILE:           ${{ runner.temp }}/worker-secrets.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 18" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/worker-secrets.mjs staging wrangler.staging.jsonc
+          QUIET
+      - name: Task 19
+        env:
+          CLOUDFLARE_ACCOUNT_ID:  ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 19" <<'QUIET'
+          set +o pipefail
+          if [ -s "$RUNNER_TEMP/worker-secrets.json" ]; then npx wrangler deploy --config wrangler.staging.jsonc --secrets-file "$RUNNER_TEMP/worker-secrets.json"; else npx wrangler deploy --config wrangler.staging.jsonc; fi
+          QUIET
+      - name: Task 20
+        if: always()
+        run: rm -f "$RUNNER_TEMP/worker-secrets.json"
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

@@ -1,0 +1,82 @@
+name: Weekly Data Retention Cleanup
+
+on:
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run only (report counts, no writes)?'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  retention-cleanup:
+    name: Data retention cleanup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Task 5
+        id: retention
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            node scripts/retention-cleanup.mjs --dry-run
+          else
+            node scripts/retention-cleanup.mjs
+          fi
+          QUIET
+
+      - name: Send failure alert
+        if: steps.retention.outcome == 'failure'
+        continue-on-error: true
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL:    ${{ secrets.BRIEF_EMAIL }}
+          WORKFLOW_NAME:  retention-cleanup
+          STEP_OUTCOMES:  '{"Run retention-cleanup.mjs": "${{ steps.retention.outcome }}"}'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          node scripts/workflow-failure-notify.mjs
+          QUIET
+
+      - name: Task 7
+        if: always()
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
+          if [ "${{ steps.retention.outcome }}" = "failure" ]; then
+            echo "::error::retention-cleanup.mjs failed -- see step log above; alert email already sent"
+            exit 1
+          fi
+          echo "retention-cleanup.mjs completed successfully."
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

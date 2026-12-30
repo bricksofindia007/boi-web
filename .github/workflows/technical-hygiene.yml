@@ -1,0 +1,79 @@
+name: Weekly Technical Hygiene
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'  # Monday 04:00 UTC = Monday 09:30 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quota-gate:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: technical-hygiene
+      needs: 'read'
+    secrets: inherit
+
+  hygiene:
+    needs: [quota-gate]
+    if: needs.quota-gate.outputs.proceed == 'true'
+    name: Weekly site and infrastructure checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          sudo apt-get install -y chromium-browser
+          QUIET
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Task 6
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
+          NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ADMIN_PAT: ${{ secrets.ADMIN_PAT }}
+          CHROME_PATH: /usr/bin/chromium-browser
+          BRICKSET_API_KEY: ${{ secrets.BRICKSET_API_KEY }}
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+          BOI_MONITOR_KEY: ${{ secrets.BOI_MONITOR_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          npx tsx scripts/technical-hygiene.mjs
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

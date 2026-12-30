@@ -1,0 +1,79 @@
+name: Quota gate (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      job:
+        type: string
+        required: true
+      needs:
+        description: 'Comma-separated: read, write, upload'
+        type: string
+        required: true
+      simulate:
+        description: 'BOI_QUOTA_SIMULATE override for proof runs only (e.g. storage_mb=800)'
+        type: string
+        required: false
+        default: ''
+    outputs:
+      proceed:
+        value: ${{ jobs.gate.outputs.proceed }}
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github/actions
+            scripts
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+          paths: scripts package.json package-lock.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          npm ci --ignore-scripts
+          QUIET
+      - uses: actions/cache@v4
+        with:
+          path: .quota-state
+          key: quota-state-${{ inputs.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            quota-state-
+      - id: gate
+        name: Task 6
+        env:
+          NEXT_PUBLIC_SUPABASE_URL:  ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY:            ${{ secrets.RESEND_API_KEY }}
+          BOI_OPS_TOKEN:             ${{ secrets.BOI_OPS_TOKEN }}
+          BRIEF_EMAIL:               ${{ secrets.BRIEF_EMAIL }}
+          GITHUB_TOKEN:              ${{ github.token }}
+          BOI_QUOTA_SIMULATE:        ${{ inputs.simulate }}
+          QUOTA_STATE_FILE:          .quota-state/state.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          node scripts/quota-gate.mjs --job "${{ inputs.job }}" --needs "${{ inputs.needs }}"
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

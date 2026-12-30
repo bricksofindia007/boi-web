@@ -1,0 +1,146 @@
+name: Quiet Panic rework poller
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:  # manual trigger still available for testing
+    inputs:
+      row_id:
+        description: 'OPTIONAL: target one specific quiet_panic_posts row id directly (bypasses the escalation-gated queue fetch -- see rework_quiet_panic.py::rework_one_by_id()). Leave blank for the normal poll-and-rework behavior. Scheduled cron runs never set this -- unaffected either way.'
+        required: false
+        type: string
+      literal_segments_file:
+        description: 'OPTIONAL (with row_id only): repository path of the original segments file for a literal rework (no model call). Leave blank for the normal rework.'
+        required: false
+        type: string
+        default: ''
+      literal_verdict:
+        description: 'OPTIONAL (literal mode only): the verdict line, starting with Verdict:. Required when literal_segments_file is set.'
+        required: false
+        type: string
+        default: ''
+      literal_extra_words:
+        description: 'OPTIONAL (literal mode only): extra spoken words allowed for this run, 0 to 3. Default 0.'
+        required: false
+        type: string
+        default: '0'
+      send_review_email_row_id:
+        description: 'OPTIONAL (issue #179): (re)send the ready-for-review email for this EXISTING reworked quiet_panic_posts row id and do nothing else -- no rework, no generation. Leave blank for normal behavior. Scheduled cron runs never set this.'
+        required: false
+        type: string
+      force_provider:
+        description: "OPTIONAL: force a specific provider for this dispatch only (only 'groq' is recognized). Leave blank for the standing Gemini-primary policy. Scheduled cron runs never set this -- unaffected either way."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  quota-gate:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: video-rework-poller-quiet-panic
+      needs: 'read,write,upload'
+    secrets: inherit
+
+  rework:
+    needs: [quota-gate]
+    if: needs.quota-gate.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      G19_TERMS: ${{ secrets.G19_TERMS }}  # G19 term list (never in the repo); gates fail closed without it
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/video/requirements.txt
+
+      - name: Install ffmpeg
+        timeout-minutes: 8
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg
+          QUIET
+
+      - name: Task 7
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Task 8
+        run: npm ci
+
+      - name: Task 9
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2_qp_condensed.md codex/BOI_Codex_v2_qp_trimmed.md prompts/quiet-panic-system.txt prompts/quiet-panic-persona.txt prompts/quiet-panic-reference-scripts.json
+          QUIET
+
+      - name: Task 10
+        working-directory: scripts/video
+        env:
+          BOI_CODEX_QP_CONDENSED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_condensed.md
+          BOI_CODEX_QP_TRIMMED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_trimmed.md
+          BOI_QUIET_PANIC_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-system.txt
+          BOI_QUIET_PANIC_PERSONA_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-persona.txt
+          BOI_QP_REFERENCE_SCRIPTS_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-reference-scripts.json
+          GITHUB_TOKEN: ${{ github.token }}  # C2: escalation issues
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ELEVENLABS_API_KEY_ASMR: ${{ secrets.ELEVENLABS_API_KEY_ASMR }}
+          BRICKSET_API_KEY: ${{ secrets.BRICKSET_API_KEY }}
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+          GEMINI_SOCIAL_API_KEY: ${{ secrets.GEMINI_SOCIAL_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
+          FORCE_PROVIDER: ${{ github.event.inputs.force_provider }}
+          SEND_REVIEW_EMAIL_ROW_ID: ${{ github.event.inputs.send_review_email_row_id }}
+          ROW_ID: ${{ github.event.inputs.row_id }}
+          LITERAL_SEGMENTS_FILE: ${{ github.event.inputs.literal_segments_file }}
+          LITERAL_EXTRA_WORDS: ${{ github.event.inputs.literal_extra_words }}
+          LITERAL_VERDICT: ${{ github.event.inputs.literal_verdict }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          if [ -n "$SEND_REVIEW_EMAIL_ROW_ID" ]; then
+            python rework_quiet_panic.py --send-review-email "$SEND_REVIEW_EMAIL_ROW_ID"
+          elif [ -n "$ROW_ID" ] && [ -n "$LITERAL_SEGMENTS_FILE" ]; then
+            python rework_quiet_panic.py --row-id "$ROW_ID" --literal-segments "$LITERAL_SEGMENTS_FILE" --literal-verdict "$LITERAL_VERDICT" --literal-extra-words "$LITERAL_EXTRA_WORDS"
+          elif [ -n "$ROW_ID" ]; then
+            python rework_quiet_panic.py --row-id "${{ github.event.inputs.row_id }}"
+          else
+            python rework_quiet_panic.py --poll-and-rework
+          fi
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

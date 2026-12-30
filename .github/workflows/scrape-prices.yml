@@ -1,0 +1,209 @@
+name: Scrape Store Prices
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (print stats but skip Supabase writes)'
+        required: false
+        default: 'false'
+        type: boolean
+      store:
+        description: 'Scrape only this store id (mybrickhouse | toycra); empty = all stores'
+        required: false
+        default: ''
+        type: string
+      approve_store:
+        description: 'Approve one run for this held store (e.g. lego.in); empty = no approval'
+        required: false
+        default: ''
+        type: string
+      approve_available:
+        description: 'Expected available product count for approve_store (this run writes only within 2%)'
+        required: false
+        default: ''
+        type: string
+      approve_products:
+        description: 'Exact parsed product count for approve_store, when the catalogue is under 90% of the last written run (one run only)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    name: Shopify → Supabase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      DOTENV_CONFIG_QUIET: 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Task 5
+        id: set-list
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/sets-list.json
+          key: sets-list-${{ github.run_id }}
+          restore-keys: |
+            sets-list-
+
+      - name: Task 6
+        id: scrape
+        continue-on-error: true
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          CONTRACT_CACHE_DIR: ${{ runner.temp }}/contract-cache
+          SCRAPE_RUN_OUT: out/scrape-run
+          SCRAPE_STORE: ${{ github.event.inputs.store || '' }}
+          QUIET_LOGS: '1'
+          APPROVE_STORE: ${{ github.event.inputs.approve_store || '' }}
+          APPROVE_AVAILABLE: ${{ github.event.inputs.approve_available || '' }}
+          APPROVE_PRODUCTS: ${{ github.event.inputs.approve_products || '' }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          npx tsx scripts/scrape-now.mjs
+          QUIET
+
+      - name: Task 7
+        if: always() && steps.scrape.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/sets-list.json
+          key: sets-list-${{ github.run_id }}
+
+      - name: Task 8
+        if: always()
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        continue-on-error: true
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          bash scripts/ci/push-to-boi-ops.sh out/scrape-run scrape-run/${{ github.run_id }}
+          QUIET
+
+      - name: Task 9
+        if: always() && steps.scrape.outcome == 'success'
+        continue-on-error: true
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
+          npx tsx scripts/scraper-contract-dryrun.mjs --from-cache "${{ runner.temp }}/contract-cache" --out out/match-audit
+          QUIET
+
+      - name: Task 10
+        if: always() && steps.scrape.outcome == 'success'
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        continue-on-error: true
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          bash scripts/ci/push-to-boi-ops.sh out/match-audit match-audit/${{ github.run_id }}
+          QUIET
+
+      - name: Task 11
+        id: notify
+        if: steps.scrape.outcome == 'success' && steps.scrape.outputs.wrote == 'true' && github.event.inputs.dry_run != 'true'
+        continue-on-error: true
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q5" <<'QUIET'
+          npx tsx scripts/indexnow-sync-sets.ts
+          QUIET
+
+      - name: Task 12
+        if: always()
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q6" <<'QUIET'
+          npx tsx scripts/report-store-prices.ts
+          QUIET
+
+      - name: Task 13
+        id: freshness
+        if: always() && github.event.inputs.dry_run != 'true'
+        continue-on-error: true
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q7" <<'QUIET'
+          npx tsx scripts/check-price-freshness.ts
+          QUIET
+
+      - name: Task 14
+        if: steps.notify.outcome == 'failure'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
+          set +o pipefail
+          echo "::warning title=IndexNow notify failed::Prices were written; the search-engine notify step failed. The price scrape result is unchanged. See the 'Sync new/changed sets to IndexNow' step log."
+          QUIET
+
+      - name: Send failure alert
+        if: steps.scrape.outcome == 'failure' || steps.freshness.outcome == 'failure'
+        continue-on-error: true
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          BRIEF_EMAIL:    ${{ secrets.BRIEF_EMAIL }}
+          WORKFLOW_NAME:  scrape-prices
+          STEP_OUTCOMES:  '{"Run Shopify scraper": "${{ steps.scrape.outcome }}", "Check price freshness": "${{ steps.freshness.outcome }}"}'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q9" <<'QUIET'
+          node scripts/workflow-failure-notify.mjs
+          QUIET
+
+      - name: Task 16
+        if: always()
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q10" <<'QUIET'
+          if [ "${{ steps.scrape.outcome }}" = "failure" ] || [ "${{ steps.freshness.outcome }}" = "failure" ]; then
+            echo "::error::scrape or freshness check failed -- see step logs above; alert email already sent"
+            exit 1
+          fi
+          if [ -n "${{ steps.scrape.outputs.held_stores }}" ]; then
+            echo "::error::pre-write stop held: ${{ steps.scrape.outputs.held_stores }} (nothing written for it; alert email already sent)"
+            exit 1
+          fi
+          echo "Scrape and freshness check passed."
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

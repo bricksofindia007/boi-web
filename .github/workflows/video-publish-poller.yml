@@ -1,0 +1,86 @@
+name: Daily video publish poller
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:  # manual trigger for testing
+
+permissions:
+  contents: read
+
+jobs:
+
+  poll:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: video-publish-vidp4
+      cancel-in-progress: false
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          missing=""
+          command -v ffmpeg >/dev/null || missing="$missing ffmpeg"
+          command -v tesseract >/dev/null || missing="$missing tesseract-ocr"
+          if [ -z "$missing" ]; then
+            echo "ffmpeg and tesseract are already installed; skipping the package update"
+            exit 0
+          fi
+          for attempt in 1 2; do
+            if timeout 120 sudo apt-get update -y -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
+               && timeout 900 sudo apt-get install -y -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=20 $missing; then
+              exit 0
+            fi
+            echo "package step attempt $attempt failed"
+          done
+          echo "package step failed on both attempts; stopping"
+          exit 1
+          QUIET
+      - name: Install Python dependencies
+        run: pip install -r scripts/video/requirements.txt
+
+      - name: Task 7
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/video-system.txt
+          QUIET
+
+      - name: Task 8
+        working-directory: scripts/video
+        env:
+          BOI_VIDEO_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/video-system.txt
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          python engine.py --poll-and-publish
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

@@ -1,0 +1,86 @@
+name: Sync LEGO Catalogue
+
+on:
+  schedule:
+    - cron: '15 2 * * 0'  # 02:15 UTC Sunday = 07:45 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quota-gate:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: sync-catalogue
+      needs: 'read,write'
+    secrets: inherit
+
+  sync:
+    needs: [quota-gate]
+    if: needs.quota-gate.outputs.proceed == 'true'
+    name: Rebrickable → Supabase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Task 5
+        env:
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          node scripts/sync-rebrickable.js
+          QUIET
+
+      - name: Task 6
+        if: failure()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[catalogue-sync-failed] Sync failed on ${new Date().toISOString().slice(0, 10)}`,
+              body: [
+                '## Catalogue sync failed',
+                '',
+                `**Workflow run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                '',
+                '**Common causes:**',
+                '- `REBRICKABLE_API_KEY` expired or hit daily quota',
+                '- Supabase connection issue (check `NEXT_PUBLIC_SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`)',
+                '- Row count assertion failed (< 5,000 rows after sync — partial fetch)',
+                '',
+                'Check the run log for the specific error. Re-run via Actions → Sync LEGO Catalogue → Run workflow.',
+              ].join('\n'),
+              labels: ['catalogue-sync-failed'],
+            });
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

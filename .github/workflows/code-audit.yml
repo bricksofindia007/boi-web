@@ -1,0 +1,105 @@
+name: code-audit
+
+on:
+  schedule:
+    - cron: '0 5 * * 1'  # Monday 05:00 UTC = 10:30 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: ESLint
+        id: lint
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          npm run lint
+          QUIET
+        continue-on-error: true
+
+      - name: Task 6
+        id: typecheck
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          npx tsc --noEmit
+          QUIET
+        continue-on-error: true
+
+      - name: Task 7
+        id: audit
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/npm-audit-check.mjs
+          QUIET
+        continue-on-error: true
+
+      - name: Secrets manifest audit
+        id: secrets
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          node scripts/audit-secrets-manifest.mjs
+          QUIET
+        continue-on-error: true
+
+      - name: Send failure alert
+        id: alert
+        if: steps.lint.outcome == 'failure' || steps.typecheck.outcome == 'failure' || steps.audit.outcome == 'failure' || steps.secrets.outcome == 'failure'
+        continue-on-error: true
+        env:
+          RESEND_API_KEY:    ${{ secrets.RESEND_API_KEY }}
+          LINT_OUTCOME:      ${{ steps.lint.outcome }}
+          TYPECHECK_OUTCOME: ${{ steps.typecheck.outcome }}
+          AUDIT_OUTCOME:     ${{ steps.audit.outcome }}
+          SECRETS_OUTCOME:   ${{ steps.secrets.outcome }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          node scripts/code-audit-notify.mjs
+          QUIET
+
+      - name: Task 10
+        if: always()
+        env:
+          LINT_OUTCOME:      ${{ steps.lint.outcome }}
+          TYPECHECK_OUTCOME: ${{ steps.typecheck.outcome }}
+          AUDIT_OUTCOME:     ${{ steps.audit.outcome }}
+          SECRETS_OUTCOME:   ${{ steps.secrets.outcome }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          if [ "$LINT_OUTCOME" = "failure" ] || [ "$TYPECHECK_OUTCOME" = "failure" ] || [ "$AUDIT_OUTCOME" = "failure" ] || [ "$SECRETS_OUTCOME" = "failure" ]; then
+            echo "::error::code-audit failed -- lint=$LINT_OUTCOME typecheck=$TYPECHECK_OUTCOME audit=$AUDIT_OUTCOME secrets=$SECRETS_OUTCOME (see step logs above for details; alert email already sent)"
+            exit 1
+          fi
+          echo "All code-audit checks passed."
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

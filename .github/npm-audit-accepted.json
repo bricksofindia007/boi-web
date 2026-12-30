@@ -1,0 +1,4 @@
+{
+  "_comment": "Accepted high/critical npm advisories. scripts/ci/npm-audit-check.mjs fails only on a high/critical advisory NOT listed here. Remove an entry once its fix ships. None at the moment.",
+  "accepted": {}
+}

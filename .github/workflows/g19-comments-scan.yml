@@ -1,0 +1,44 @@
+name: Manual read-only check of comments
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      G19_TERMS: ${{ secrets.G19_TERMS }}
+      GH_TOKEN: ${{ github.token }}
+      SCAN_OUT: comments-check
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/g19-comments-scan.mjs
+          QUIET
+      - name: Task 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: comments-check
+          path: comments-check/result.txt
+          retention-days: 14
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

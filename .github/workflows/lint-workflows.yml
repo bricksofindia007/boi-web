@@ -1,0 +1,50 @@
+name: Lint Workflows
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Task 3
+        run: pip install pyyaml
+
+      - name: Task 4
+        id: changed
+        run: |
+          FILES=$(git diff --name-only "origin/${{ github.event.pull_request.base.ref }}"...HEAD -- '.github/workflows/*.yml')
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$FILES" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "Changed workflow files:"
+          echo "$FILES"
+
+      - name: Task 5
+        if: steps.changed.outputs.files != ''
+        # CHANGED_FILES is newline-separated (one path per line). Passing it
+        # via ${{ ... }} interpolation directly in `run:` breaks: embedded
+        # newlines become literal new shell command lines, not argument
+        # separators -- caught live on this workflow's own first PR (#43),
+        # every file after the first was executed as its own (invalid)
+        # shell command ("Permission denied", exit 126) instead of being
+        # passed as an argument. Routing through an env var and leaving
+        # $CHANGED_FILES unquoted lets bash word-split on the embedded
+        # newlines correctly into separate positional arguments.
+        env:
+          CHANGED_FILES: ${{ steps.changed.outputs.files }}
+        run: python .github/scripts/lint_workflow_timeouts.py $CHANGED_FILES

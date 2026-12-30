@@ -1,0 +1,80 @@
+name: Article judge audit (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      offset:
+        description: 'Start at this review (slug order); use next_offset from the previous run'
+        default: '0'
+      limit:
+        description: 'Max reviews to consider'
+        default: '1000'
+      token_budget:
+        description: 'Hard Groq token budget for this run'
+        default: '60000'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: article-judge-audit
+  cancel-in-progress: false
+
+jobs:
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install requests==2.32.3
+      - name: Task 6
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db article-judge/prompt.txt
+          QUIET
+
+      - name: Judge
+        env:
+          BOI_ARTICLE_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/article-judge/prompt.txt
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ARTICLE_JUDGE_OFFSET: ${{ inputs.offset }}
+          ARTICLE_JUDGE_LIMIT: ${{ inputs.limit }}
+          ARTICLE_JUDGE_TOKEN_BUDGET: ${{ inputs.token_budget }}
+          OUT_DIR: article-judge-out
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          python scripts/video/article_coherence.py
+          QUIET
+      - name: Task 8
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          bash scripts/ci/push-to-boi-ops.sh article-judge-out article-judge/${{ github.run_id }}
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

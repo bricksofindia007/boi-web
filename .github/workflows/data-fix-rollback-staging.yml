@@ -1,0 +1,48 @@
+name: Data fix rollback (staging only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_table:
+        description: 'Backup table written by the fix run, for example public__reviews__20261014T123456 (in the boi_backups schema)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-fix-rollback-staging
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: staging-migrations
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - run: psql --version
+      - name: Task 5
+        env:
+          TARGET: staging
+          BACKUP_TABLE: ${{ inputs.backup_table }}
+          DATABASE_URL: ${{ secrets.MIGRATE_DB_URL }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/data-fix-rollback.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

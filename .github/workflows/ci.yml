@@ -1,0 +1,400 @@
+name: email-guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: email-guard-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      code: ${{ steps.s.outputs.code }}
+      merged: ${{ steps.s.outputs.merged }}
+      schema: ${{ steps.s.outputs.schema }}
+      mention: ${{ steps.s.outputs.mention }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: s
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          echo "merged=false" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "pull_request" ]; then RANGE="$BASE...HEAD"; else RANGE="HEAD~1..HEAD"; fi
+          CODE=$(git diff --name-only $RANGE | grep -vE '^(docs/|supabase/data-fixes/|briefs/|audit/)|\.md$' | wc -l)
+          if [ "$EVENT" = "pull_request" ] && [ "${HEAD_REF#hotfix/}" != "$HEAD_REF" ]; then CODE=1; fi
+          echo "changed code files: $CODE"
+          if [ "$CODE" -gt 0 ]; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
+          SCHEMA_RE='^(scripts/check-review-schema-integrity\.ts|scripts/ci/review-schema-core\.ts|scripts/ci/with-retry\.ts|src/lib/schemas\.ts|src/lib/get-secret\.ts|src/app/sets/\[slug\]/page\.tsx|supabase/migrations/.*|package(-lock)?\.json|\.github/workflows/ci\.yml)$'
+          MENTION_RE='^(scripts/check-set-mention-links\.ts|scripts/ci/set-link-pattern\.ts|src/lib/utils\.ts|src/lib/get-secret\.ts|src/lib/link-set-mentions\.ts|src/lib/set-identity\.ts|src/lib/set-slug\.ts|src/lib/publish-draft\.ts|src/app/sets/\[slug\]/page\.tsx|supabase/migrations/.*|package(-lock)?\.json|\.github/workflows/ci\.yml)$'
+          if [ "$EVENT" = "push" ]; then
+            MENTION=true
+            if CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null); then
+              if echo "$CHANGED" | grep -qE "$SCHEMA_RE"; then SCHEMA=true; else SCHEMA=false; fi
+            else
+              SCHEMA=true
+            fi
+          else
+            CHANGED=$(git diff --name-only $RANGE)
+            if echo "$CHANGED" | grep -qE "$SCHEMA_RE"; then SCHEMA=true; else SCHEMA=false; fi
+            if echo "$CHANGED" | grep -qE "$MENTION_RE"; then MENTION=true; else MENTION=false; fi
+          fi
+          echo "schema=$SCHEMA" >> "$GITHUB_OUTPUT"
+          echo "mention=$MENTION" >> "$GITHUB_OUTPUT"
+          echo "data checks: schema=$SCHEMA mention=$MENTION"
+
+  verify-no-email-in-client-bundle:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CONTACT_EMAIL:                  ${{ secrets.CONTACT_EMAIL }}
+      RESEND_API_KEY:                 ${{ secrets.RESEND_API_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL:       http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY:  ci-stub
+      SUPABASE_SERVICE_ROLE_KEY:      ci-stub
+      NEXT_PUBLIC_SITE_URL:           https://bricksofindia.com
+      NEXT_PUBLIC_GA_MEASUREMENT_ID:  ${{ secrets.NEXT_PUBLIC_GA_MEASUREMENT_ID }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ startsWith(github.head_ref, 'hotfix/') && github.event.pull_request.head.sha || '' }}
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/check-control-chars.mjs
+          QUIET
+
+      - run: npm ci
+
+      - name: Task 6
+        env:
+          CONTENT_CHECK_SAMPLE: scripts/ci/fixtures/content-check-sample.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          npx tsx scripts/check-review-schema-integrity.ts
+          QUIET
+
+      - name: Task 7
+        env:
+          CONTENT_CHECK_SAMPLE: scripts/ci/fixtures/content-check-planted-schema.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          set +e
+          OUT=$(npx tsx scripts/check-review-schema-integrity.ts 2>&1); RC=$?
+          echo "$OUT"
+          if [ "$RC" -eq 0 ]; then echo "::error::the planted review fault passed the check"; exit 1; fi
+          if ! echo "$OUT" | grep -q "integrity check FAILED"; then echo "::error::the check crashed instead of catching the fault"; exit 1; fi
+          echo "PASS: the planted review fault was caught"
+          QUIET
+      - name: Task 8
+        env:
+          CONTENT_CHECK_SAMPLE: scripts/ci/fixtures/content-check-sample.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          npx tsx scripts/check-set-mention-links.ts
+          QUIET
+
+      - name: Task 9
+        env:
+          CONTENT_CHECK_SAMPLE: scripts/ci/fixtures/content-check-planted-link.json
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          set +e
+          OUT=$(npx tsx scripts/check-set-mention-links.ts 2>&1); RC=$?
+          echo "$OUT"
+          if [ "$RC" -eq 0 ]; then echo "::error::the planted link fault passed the check"; exit 1; fi
+          if ! echo "$OUT" | grep -q "integrity check FAILED"; then echo "::error::the check crashed instead of catching the fault"; exit 1; fi
+          echo "PASS: the planted link fault was caught"
+          QUIET
+      - name: Task 10
+        env:
+          NEXT_PUBLIC_SUPABASE_URL:      ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
+          set +o pipefail
+          KEY=$(printf '%s' "$NEXT_PUBLIC_SUPABASE_ANON_KEY" | sed 's/^\xEF\xBB\xBF//' | tr -d '\r\n')
+          STATUS=$(curl -s -o /tmp/g15.json -w '%{http_code}' --max-time 20 \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Accept-Profile: extensions" \
+            "$NEXT_PUBLIC_SUPABASE_URL/rest/v1/sets?select=set_number&limit=1")
+          echo "extensions profile -> HTTP $STATUS: $(head -c 200 /tmp/g15.json)"
+          if [ "$STATUS" = "406" ] && grep -q '"PGRST106"' /tmp/g15.json && ! grep -q 'exposed: [^"]*extensions' /tmp/g15.json; then
+            echo "PASS: extensions schema is not exposed by the Data API (G15)"
+          else
+            echo "::error::G15: the extensions schema looks exposed via PostgREST (HTTP $STATUS). The http extension's functions would be callable by anon. Revert the Data API exposed-schemas change or get a security review + chat sign-off."
+            exit 1
+          fi
+          QUIET
+      - name: Task 11
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" <<'QUIET'
+          set +o pipefail
+          nohup node scripts/ci/supabase-stub.mjs > /tmp/supabase-stub.log 2>&1 &
+          for i in $(seq 1 20); do curl -sf -o /dev/null http://127.0.0.1:54321/rest/v1/health && break; sleep 0.5; done
+          curl -sf -o /dev/null http://127.0.0.1:54321/rest/v1/health && echo "stub up"
+          QUIET
+      - run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 12" <<'QUIET'
+          set +o pipefail
+          npm run build
+          QUIET
+        env:
+          REVALIDATE_AUDIT: '1'
+
+      - name: Task 13
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" <<'QUIET'
+          set +o pipefail
+          EMAIL_REGEX='[A-Za-z0-9._%+-]+@bricksofindia\.com'
+          FAIL=0
+          if grep -rE "$EMAIL_REGEX" .next/static/ 2>/dev/null; then
+            echo "::error::email literal found in client static bundle"
+            FAIL=1
+          fi
+          if grep -rE "$EMAIL_REGEX" public/*.txt 2>/dev/null; then
+            echo "::error::email literal found in public/*.txt"
+            FAIL=1
+          fi
+          if grep -rE "$EMAIL_REGEX" public/brand/ 2>/dev/null; then
+            echo "::error::email literal found in public/brand/"
+            FAIL=1
+          fi
+          if [ "$FAIL" -eq 0 ]; then
+            echo "PASS: no email literal in client bundle or static public files"
+          fi
+          exit $FAIL
+          QUIET
+      - name: Task 14
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
+          set +o pipefail
+          EMAIL_REGEX='[A-Za-z0-9._%+-]+@bricksofindia\.com'
+          DEFAULT_TITLE='Bricks of India — LEGO Price Comparison & Reviews in India 2026'
+          node -e "
+            const routes = Object.values(require('./.next/app-path-routes-manifest.json'))
+              .filter(r => !r.includes('[') && !r.startsWith('/api/') && r !== '/_not-found');
+            console.log(routes.join('\n'));
+          " > /tmp/routes.txt
+          echo "Scanning $(wc -l < /tmp/routes.txt) routes:"
+          cat /tmp/routes.txt
+
+          npm run start &
+          SERVER_PID=$!
+          sleep 8
+          FAIL=0
+          DEFAULT_DESC=$(curl -s -H "x-forwarded-proto: https" "http://localhost:3000/" | grep -oE '<meta name="description" content="[^"]*"' | head -1 | sed -E 's/.*content="([^"]*)"/\1/')
+          echo "Default description (from /): $DEFAULT_DESC"
+          while IFS= read -r route; do
+            STATUS=$(curl -s -o /tmp/route_body.html -w "%{http_code}" -H "x-forwarded-proto: https" "http://localhost:3000$route")
+            HTML=$(cat /tmp/route_body.html)
+            if echo "$HTML" | grep -qE "$EMAIL_REGEX"; then
+              echo "::error::email literal found in rendered HTML at $route"
+              FAIL=1
+            fi
+            if [ "$STATUS" != "200" ] || [ "$route" = "/sitemap.xml" ]; then
+              :
+            else
+            TITLE=$(echo "$HTML" | grep -oE '<title>[^<]*</title>' | head -1 | sed -E 's/<\/?title>//g')
+            if [ -z "$TITLE" ]; then
+              echo "::error::route returned HTML but no <title> found at $route"
+              FAIL=1
+            else
+              FIRST_WORD=$(echo "$TITLE" | awk '{print tolower($1)}')
+              SECOND_WORD=$(echo "$TITLE" | awk '{print tolower($2)}')
+              if [ -n "$FIRST_WORD" ] && [ "$FIRST_WORD" = "$SECOND_WORD" ]; then
+                echo "::error::doubled leading word in title at $route: \"$TITLE\""
+                FAIL=1
+              fi
+              if [ "$route" != "/" ] && [ "$TITLE" = "$DEFAULT_TITLE" ]; then
+                echo "::error::fallback/default title rendered at $route (no page-specific metadata): \"$TITLE\""
+                FAIL=1
+              fi
+              if echo "$TITLE" | grep -q "| Bricks of India | Bricks of India"; then
+                echo "::error::doubled brand suffix in title at $route: \"$TITLE\""
+                FAIL=1
+              fi
+            fi
+            CANONICAL=$(echo "$HTML" | grep -oE '<link rel="canonical" href="[^"]*"' | head -1 | sed -E 's/.*href="([^"]*)"/\1/')
+            OG_URL=$(echo "$HTML" | grep -oE '<meta property="og:url" content="[^"]*"' | head -1 | sed -E 's/.*content="([^"]*)"/\1/')
+            DESC=$(echo "$HTML" | grep -oE '<meta name="description" content="[^"]*"' | head -1 | sed -E 's/.*content="([^"]*)"/\1/')
+            case "$route" in /deals|/legal/privacy|/precision)
+              echo "AFTER $route | title=$(echo "$HTML" | grep -oE '<title>[^<]*</title>' | head -1 | sed -E 's/<\/?title>//g') | canonical=${CANONICAL:-MISSING} | og:url=$OG_URL | desc=$(echo "$DESC" | cut -c1-70)…" ;;
+            esac
+            if [ -z "$CANONICAL" ]; then
+              echo "::error::missing canonical at $route"
+              FAIL=1
+            elif [ "$OG_URL" != "$CANONICAL" ]; then
+              echo "::error::og:url ($OG_URL) != canonical ($CANONICAL) at $route"
+              FAIL=1
+            fi
+            if [ "$route" != "/" ] && [ -n "$DEFAULT_DESC" ] && [ "$DESC" = "$DEFAULT_DESC" ]; then
+              echo "::error::default site description rendered at $route (no page-specific description)"
+              FAIL=1
+            fi
+            fi
+          done < /tmp/routes.txt
+          node scripts/ci/check-jsonld-price.mjs http://localhost:3000 || FAIL=1
+          AUDIT_BASE=http://localhost:3000 AUDIT_SAMPLES=ci npx tsx scripts/ci/revalidate-audit.ts || FAIL=1
+          node scripts/ci/page-html-check.mjs http://localhost:3000 || FAIL=1
+          kill $SERVER_PID
+          exit $FAIL
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+
+  snapshot-tests:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ startsWith(github.head_ref, 'hotfix/') && github.event.pull_request.head.sha || '' }}
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Task 5
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          npm test
+          QUIET
+
+      - name: Task 6
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          npx tsc --noEmit
+          QUIET
+
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+  pr-text-attribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Task 4
+        if: github.event_name == 'pull_request'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/pr-text-check.mjs
+          QUIET
+
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+  g19-public-text:
+    needs: scope
+    if: needs.scope.outputs.merged != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      G19_TERMS: ${{ secrets.G19_TERMS }}
+      G19_FORK_PR: ${{ github.event.pull_request.head.repo.fork || 'false' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/g19-check.mjs
+          QUIET
+      - name: Task 5
+        if: github.event_name == 'pull_request'
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set -euo pipefail
+          PIN=$(grep -o -- '--place [0-9a-f]\{40\}' .github/actions/private-files/action.yml | head -1 | awk '{print $2}')
+          RUNNER_TMP_DIR="${RUNNER_TEMP:-/tmp}/private-pin"
+          rm -rf "$RUNNER_TMP_DIR"
+          git clone -q "https://x-access-token:${BOI_JOBS_READ_TOKEN}@github.com/bricksofindia007/boi-jobs.git" "$RUNNER_TMP_DIR"
+          git -C "$RUNNER_TMP_DIR" checkout -q "$PIN"
+          ADDED=$(git diff --name-only --diff-filter=A "$BASE_SHA" "$HEAD_SHA")
+          ADDED_FILES="$ADDED" PUBLIC_ROOT="$PWD" PRIVATE_ROOT="$RUNNER_TMP_DIR" node scripts/ci/private-collision-guard.mjs
+          QUIET
+      - name: "Static-route check"
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/static-route-check.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

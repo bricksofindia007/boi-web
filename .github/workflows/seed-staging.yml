@@ -1,0 +1,56 @@
+name: Seed staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate   # never overlaps a migration run
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: staging-seed
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - run: psql --version
+      - name: Task 5
+        env:
+          TARGET: staging
+          MODE: apply
+          SCOPE: migrations
+          DATABASE_URL: ${{ secrets.STAGING_DB_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT_DIR: seed-out
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/db-migrate.mjs
+          QUIET
+      - name: Task 6
+        env:
+          PROD_URL: ${{ secrets.CI_READONLY_DB_URL }}
+          STAGING_URL: ${{ secrets.STAGING_DB_URL }}
+          OUT_DIR: seed-out
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/seed-staging.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

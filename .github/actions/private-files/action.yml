@@ -1,0 +1,21 @@
+name: Put the private files in place (pinned)
+description: Copies the listed files and folders into the workspace at a pinned commit. Stops when one is missing.
+inputs:
+  token:
+    description: Read-only token, used by this step alone
+    required: true
+  paths:
+    description: Files and folders, separated by spaces
+    required: false
+    default: scripts config social-automation src tests docs audit db assets supabase/migrations supabase/data-fixes supabase/data-fix-rollbacks supabase/rollbacks supabase/roles.sql .github/DEPLOY_POLICY.md .github/secrets-manifest.json cleanup-published-assets.js cleanup-quiet-panic-assets.js package.json package-lock.json tsconfig.json vitest.config.ts tailwind.config.ts postcss.config.mjs next.config.mjs open-next.config.ts wrangler.jsonc wrangler.staging.jsonc netlify.toml .eslintrc.json .env.example .gitleaks.toml .gitleaksignore public worker workers
+runs:
+  using: composite
+  steps:
+    - name: Put the private files in place (pinned)
+      shell: bash
+      env:
+        BOI_JOBS_READ_TOKEN: ${{ inputs.token }}
+        PLACE_PATHS: ${{ inputs.paths }}
+      run: |
+        set -euf -o pipefail
+        bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --place a458bfad9d1226ad988ea5c6d0155acded080629 $PLACE_PATHS

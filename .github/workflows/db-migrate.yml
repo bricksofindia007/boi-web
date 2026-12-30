@@ -1,0 +1,122 @@
+name: DB migrate
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan = list pending files and check parity (no writes); apply = back up and apply'
+        type: choice
+        options: [plan, apply]
+        default: plan
+      scope:
+        description: 'all = migrations + data fixes; migrations = migrations only, fixes stay pending (P12); fixes = named fixes only, pending migrations stay held (parity allows exactly those)'
+        type: choice
+        options: [all, migrations, fixes]
+        default: all
+      fixes:
+        description: 'data fixes chat authorized for THIS run, comma-separated file names without .sql (e.g. 496-love-birds-g19,498-item0-retired-verdicts-a). Apply mode refuses if fixes are pending and this is empty; pending fixes not listed are held.'
+        type: string
+        default: ''
+      target:
+        description: 'both = staging, then production (behind its approval), as before; staging = the test database only (the production job is skipped)'
+        type: choice
+        options: [both, staging]
+        default: both
+      only_version:
+        description: 'Apply exactly this one pending migration version (for example 20261026100000); every other pending migration stays held. Empty = all pending, as before'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+
+  staging:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: staging-migrations
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - run: psql --version
+      - name: Task 5
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          echo "Pinned private job code commit: $(grep -oE '\b[0-9a-f]{40}\b' .github/actions/private-files/action.yml | head -n1)" >> "$GITHUB_STEP_SUMMARY"
+          QUIET
+      - name: Task 6
+        env:
+          TARGET: staging
+          MODE: ${{ inputs.mode }}
+          SCOPE: ${{ inputs.scope }}
+          FIXES: ${{ inputs.fixes }}
+          ONLY_VERSION: ${{ inputs.only_version }}
+          DATABASE_URL: ${{ secrets.MIGRATE_DB_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT_DIR: db-migrate-out
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/db-migrate.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+
+  production:
+    if: github.ref == 'refs/heads/main' && inputs.target != 'staging'
+    needs: staging
+    runs-on: ubuntu-24.04
+    environment: production-migrations
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          echo "Pinned private job code commit: $(grep -oE '\b[0-9a-f]{40}\b' .github/actions/private-files/action.yml | head -n1)" >> "$GITHUB_STEP_SUMMARY"
+          QUIET
+      - name: Task 5
+        env:
+          TARGET: production
+          MODE: ${{ inputs.mode }}
+          SCOPE: ${{ inputs.scope }}
+          FIXES: ${{ inputs.fixes }}
+          ONLY_VERSION: ${{ inputs.only_version }}
+          DATABASE_URL: ${{ secrets.MIGRATE_DB_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT_DIR: db-migrate-out
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/db-migrate.mjs
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

@@ -1,0 +1,120 @@
+name: Quiet Panic script-gen test (no render, no DB writes)
+
+on:
+  workflow_dispatch:
+    inputs:
+      set_number:
+        description: 'LEGO set number (for reference in the output only)'
+        required: true
+        type: string
+      set_title:
+        required: true
+        type: string
+      price_inr:
+        description: 'Verified price in INR, e.g. 9999'
+        required: true
+        type: string
+      pieces:
+        required: false
+        type: string
+      theme:
+        required: false
+        type: string
+      original_script:
+        description: '(Revision-mode test only) the previously-generated script being revised -- leave blank for fresh mode'
+        required: false
+        type: string
+      rejection_reason:
+        description: '(Revision-mode test only) the rejection reason to test against -- leave blank for fresh mode'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  script-gen-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/video/requirements.txt
+
+      - name: Task 6
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2_qp_condensed.md codex/BOI_Codex_v2_qp_trimmed.md prompts/quiet-panic-system.txt prompts/quiet-panic-persona.txt prompts/quiet-panic-reference-scripts.json
+          QUIET
+
+      - name: Task 7
+        working-directory: scripts/video
+        env:
+          BOI_CODEX_QP_CONDENSED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_condensed.md
+          BOI_CODEX_QP_TRIMMED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_trimmed.md
+          BOI_QUIET_PANIC_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-system.txt
+          BOI_QUIET_PANIC_PERSONA_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-persona.txt
+          BOI_QP_REFERENCE_SCRIPTS_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-reference-scripts.json
+          GEMINI_SOCIAL_API_KEY: ${{ secrets.GEMINI_SOCIAL_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SET_NUMBER: ${{ inputs.set_number }}
+          SET_TITLE: ${{ inputs.set_title }}
+          PRICE_INR: ${{ inputs.price_inr }}
+          PIECES: ${{ inputs.pieces }}
+          THEME: ${{ inputs.theme }}
+          ORIGINAL_SCRIPT: ${{ inputs.original_script }}
+          REJECTION_REASON: ${{ inputs.rejection_reason }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
+          python - <<'PYEOF'
+          import json
+          import os
+
+          from quiet_panic_script_gen import generate_quiet_panic_script
+
+          candidate = {
+              'set_number': os.environ['SET_NUMBER'],
+              'set_title': os.environ['SET_TITLE'],
+              'price_inr': float(os.environ['PRICE_INR']),
+              'pieces': int(os.environ['PIECES']) if os.environ.get('PIECES') else None,
+              'theme': os.environ.get('THEME') or None,
+          }
+
+          original_script = os.environ.get('ORIGINAL_SCRIPT', '').strip()
+          rejection_reason = os.environ.get('REJECTION_REASON', '').strip()
+          revision_context = None
+          if original_script and rejection_reason:
+              revision_context = {'original_script': original_script, 'rejection_reason': rejection_reason}
+              print('=== REVISION MODE ===')
+          else:
+              print('=== FRESH MODE ===')
+
+          segments = generate_quiet_panic_script(candidate, revision_context=revision_context)
+          print(json.dumps(segments, indent=2))
+          PYEOF
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

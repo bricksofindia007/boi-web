@@ -1,0 +1,87 @@
+name: Campaign post
+
+on:
+  schedule:
+    - cron: '40 13 * * *'
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: 'campaign manifest file in social-automation/campaigns (default brick-rush-2026.json; BBD-LEGO: bbd-lego-2026.json)'
+        required: false
+        default: brick-rush-2026.json
+      day:
+        description: 'campaign day key, e.g. day1'
+        required: true
+        default: day1
+      piece:
+        description: 'carousel (Instagram) or short (Instagram Reel + YouTube Short)'
+        type: choice
+        options: [carousel, short]
+      platforms:
+        description: "'all', or a comma list of ig_feed, ig_reels, yt_shorts (e.g. ig_reels to skip YouTube)"
+        required: false
+        default: all
+
+concurrency:
+  group: brick-rush-post
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install Python dependencies
+        run: pip install -r social-automation/requirements.txt
+      - name: Task 5
+        working-directory: social-automation
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          python -m unittest test_post_prepared test_brick_rush_auto -v
+          QUIET
+      - name: Post
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: social-automation
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          python post_prepared.py --manifest "campaigns/${{ inputs.manifest }}" --day "${{ inputs.day }}" --piece "${{ inputs.piece }}" --platforms "${{ inputs.platforms }}"
+          QUIET
+      - name: Task 7
+        if: github.event_name == 'schedule'
+        working-directory: social-automation
+        env:
+          BRICK_RUSH_AUTOPOST: ${{ vars.BRICK_RUSH_AUTOPOST }}
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          python brick_rush_auto.py --manifest campaigns/brick-rush-2026.json
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

@@ -1,0 +1,79 @@
+name: Deploy boi-scheduler
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'staging first, then production'
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-scheduler
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.target == 'production' && 'production' || 'staging-scheduler' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          npx vitest run tests/boi-scheduler.test.ts tests/boi-scheduler-dispatch.test.ts tests/check-scheduler-crons.test.ts
+          QUIET
+      - name: Task 6
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          if grep -q "REPLACE_WITH_" workers/boi-scheduler/wrangler.jsonc; then
+            echo "::error::KV namespace IDs are still placeholders (#263). Nothing deployed."; exit 1; fi
+          QUIET
+      - name: Task 7
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          npx wrangler deploy --config workers/boi-scheduler/wrangler.jsonc ${{ inputs.target == 'staging' && '--env staging' || '' }}
+          QUIET
+      - name: Task 8
+        if: inputs.target == 'production'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/check-scheduler-crons.mjs
+          QUIET
+      - name: Health check
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          sleep 5
+          sub=${{ inputs.target == 'staging' && 'boi-scheduler-staging' || 'boi-scheduler' }}
+          echo "Check https://$sub.<account-subdomain>.workers.dev/health (subdomain printed by wrangler above)"
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

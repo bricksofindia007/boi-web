@@ -1,0 +1,26 @@
+name: Staging keep-alive
+
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Task 1
+        env:
+          STAGING_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          STAGING_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          KEY=$(printf '%s' "$STAGING_KEY" | tr -d '\r\n')
+          STATUS=$(curl -s -o /tmp/r.json -w '%{http_code}' --max-time 20 \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            "$STAGING_URL/rest/v1/blog_posts?select=id&limit=1")
+          echo "staging keep-alive -> HTTP $STATUS $(head -c 80 /tmp/r.json)"
+          test "$STATUS" = "200"

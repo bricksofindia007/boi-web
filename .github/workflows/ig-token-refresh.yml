@@ -1,0 +1,204 @@
+name: ig-token-refresh
+
+on:
+  schedule:
+    - cron: '0 5 1,15 * *'   # checked every 1st/15th; actual rotation gated by the 45-day timer below
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Task 2
+        id: due_check
+        env:
+          GH_TOKEN: ${{ secrets.ADMIN_PAT }}
+        run: |
+          set -euo pipefail
+          UPDATED_AT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/secrets/IG_ACCESS_TOKEN" --jq '.updated_at' 2>/dev/null || echo "")
+          if [ -z "$UPDATED_AT" ]; then
+            echo "::warning::Could not read IG_ACCESS_TOKEN secret metadata -- proceeding with rotation to be safe."
+            echo "due=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          UPDATED_EPOCH=$(date -d "$UPDATED_AT" +%s)
+          NOW_EPOCH=$(date +%s)
+          AGE_DAYS=$(( (NOW_EPOCH - UPDATED_EPOCH) / 86400 ))
+          echo "IG_ACCESS_TOKEN last updated ${AGE_DAYS} day(s) ago."
+          if [ "$AGE_DAYS" -ge 45 ]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "due=false" >> "$GITHUB_OUTPUT"
+            echo "Not due yet (45-day proactive schedule, ${AGE_DAYS}/45 days elapsed) -- skipping this run."
+          fi
+
+      - name: Task 3
+        id: type_check
+        if: steps.due_check.outputs.due == 'true'
+        env:
+          FB_APP_ID: ${{ secrets.FB_APP_ID }}
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          FB_APP_ID=$(printf '%s' "$FB_APP_ID" | python3 -c "import sys; print(sys.stdin.read().lstrip(chr(65279)).strip())")
+          FB_APP_SECRET=$(printf '%s' "$FB_APP_SECRET" | python3 -c "import sys; print(sys.stdin.read().lstrip(chr(65279)).strip())")
+          IG_ACCESS_TOKEN=$(printf '%s' "$IG_ACCESS_TOKEN" | python3 -c "import sys; print(sys.stdin.read().lstrip(chr(65279)).strip())")
+          APP_TOKEN="${FB_APP_ID}|${FB_APP_SECRET}"
+          TOKEN_TYPE=$(curl -s "https://graph.facebook.com/debug_token?input_token=${IG_ACCESS_TOKEN}&access_token=${APP_TOKEN}" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('type',''))")
+          echo "Current token type: ${TOKEN_TYPE}"
+          if [ "$TOKEN_TYPE" = "SYSTEM_USER" ]; then
+            echo "is_system_user=true" >> "$GITHUB_OUTPUT"
+            echo "Token is a non-expiring System User token -- skipping the fb_exchange_token call entirely (not applicable to this token type)."
+          else
+            echo "is_system_user=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Task 4
+        id: exchange
+        if: steps.due_check.outputs.due == 'true' && steps.type_check.outputs.is_system_user != 'true'
+        env:
+          FB_APP_ID: ${{ secrets.FB_APP_ID }}
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FB_APP_ID" ] || [ -z "$FB_APP_SECRET" ]; then
+            echo "::error::FB_APP_ID / FB_APP_SECRET secrets not set — see workflow header runbook"
+            exit 1
+          fi
+
+          FB_APP_ID=$(printf '%s' "$FB_APP_ID" | python3 -c "import sys; print(sys.stdin.read().lstrip('﻿').strip())")
+          FB_APP_SECRET=$(printf '%s' "$FB_APP_SECRET" | python3 -c "import sys; print(sys.stdin.read().lstrip('﻿').strip())")
+          IG_ACCESS_TOKEN=$(printf '%s' "$IG_ACCESS_TOKEN" | python3 -c "import sys; print(sys.stdin.read().lstrip('﻿').strip())")
+
+          RESP=$(curl -s -w '\n%{http_code}' "https://graph.facebook.com/v19.0/oauth/access_token" \
+            --data-urlencode "grant_type=fb_exchange_token" \
+            --data-urlencode "client_id=${FB_APP_ID}" \
+            --data-urlencode "client_secret=${FB_APP_SECRET}" \
+            --data-urlencode "fb_exchange_token=${IG_ACCESS_TOKEN}")
+          HTTP_STATUS=$(echo "$RESP" | tail -n1)
+          BODY=$(echo "$RESP" | sed '$d')
+          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 300 ]; then
+            echo "::error::Exchange call failed, HTTP ${HTTP_STATUS}: ${BODY}"
+            exit 1
+          fi
+          NEW_TOKEN=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('access_token',''))")
+          if [ -z "$NEW_TOKEN" ]; then
+            echo "::error::Exchange returned no access_token: $(echo "$BODY" | head -c 200)"
+            exit 1
+          fi
+          echo "::add-mask::$NEW_TOKEN"
+          echo "new_token=$NEW_TOKEN" >> "$GITHUB_OUTPUT"
+
+          EXPIRES_IN=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('expires_in', 0))")
+          echo "New token expires_in: ${EXPIRES_IN}s"
+          MIN_EXPIRES_IN=$((30 * 24 * 60 * 60))
+          if [ "$EXPIRES_IN" -lt "$MIN_EXPIRES_IN" ]; then
+            echo "::warning::Exchange returned only ${EXPIRES_IN}s (< 30 days) — likely the already-long-lived-token no-op. Saving anyway since it's still a valid token; tracking as a short-lived rotation for streak alerting."
+            echo "short_lived=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "short_lived=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Task 5
+        if: steps.due_check.outputs.due == 'true' && steps.type_check.outputs.is_system_user != 'true'
+        env:
+          NEW_TOKEN: ${{ steps.exchange.outputs.new_token }}
+        run: |
+          set -euo pipefail
+          curl -sf "https://graph.facebook.com/v19.0/me?access_token=${NEW_TOKEN}" > /dev/null \
+            || { echo "::error::New token failed /me validation — NOT updating secret"; exit 1; }
+
+      - name: Task 6
+        if: steps.due_check.outputs.due == 'true' && steps.type_check.outputs.is_system_user != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ADMIN_PAT }}
+          NEW_TOKEN: ${{ steps.exchange.outputs.new_token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::ADMIN_PAT secret not set — cannot update IG_ACCESS_TOKEN. See workflow header runbook."
+            exit 1
+          fi
+          gh secret set IG_ACCESS_TOKEN --repo "$GITHUB_REPOSITORY" --body "$NEW_TOKEN"
+          echo "IG_ACCESS_TOKEN rotated OK."
+
+      - name: Task 7
+        if: steps.due_check.outputs.due == 'true' && steps.type_check.outputs.is_system_user != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ADMIN_PAT }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          SHORT_LIVED: ${{ steps.exchange.outputs.short_lived }}
+        run: |
+          set -euo pipefail
+          PREV_STREAK=$(gh variable get IG_TOKEN_SHORT_LIVED_STREAK --repo "$GITHUB_REPOSITORY" 2>/dev/null || echo "0")
+          PREV_STREAK=${PREV_STREAK:-0}
+          if [ "$SHORT_LIVED" = "true" ]; then
+            NEW_STREAK=$((PREV_STREAK + 1))
+          else
+            NEW_STREAK=0
+          fi
+          gh variable set IG_TOKEN_SHORT_LIVED_STREAK --repo "$GITHUB_REPOSITORY" --body "$NEW_STREAK"
+          echo "Consecutive short-lived rotations: ${NEW_STREAK}"
+
+          if [ "$NEW_STREAK" -ge 2 ]; then
+            pip install -q resend
+            export NEW_STREAK
+            python3 - <<'PY'
+          import os, resend
+          streak = os.environ['NEW_STREAK']
+          try:
+              resend.api_key = os.environ['RESEND_API_KEY'].lstrip('﻿').strip()
+              result = resend.Emails.send({
+                  'from': 'BOI Alerts <alerts@bricksofindia.com>',
+                  'to': ['abhinav@bricksofindia.com'],
+                  'subject': f'⚠️ BOI Social — IG token rotation short-lived {streak}x in a row',
+                  'html': (f'<p>ig-token-refresh has rotated IG_ACCESS_TOKEN successfully {streak} times '
+                           f'in a row, but each time Meta returned a short-lived token (&lt;30 days) '
+                           f'instead of a fresh 60-day grant -- the known "already-long-lived-token '
+                           f'no-op" failure mode. The secret is still being updated (better than not '
+                           f'rotating at all), but this needs the durable fix: a Meta System User '
+                           f'(non-expiring) token via Meta Business Manager.</p>'),
+              })
+              print(f'[alert] Streak email sent. ID: {result.get("id")}')
+          except Exception as exc:
+              print(f'[alert] FAILED TO SEND STREAK ALERT: {type(exc).__name__}: {exc}')
+              raise
+          PY
+          fi
+
+      - name: Task 8
+        if: failure()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          pip install -q resend
+          python3 - <<'PY'
+          import os, resend
+
+          # Strip a byte-order mark (U+FEFF) from the secret: copied values can carry one, which breaks the auth header.
+          # The other notifiers strip it too.
+          try:
+              resend.api_key = os.environ['RESEND_API_KEY'].lstrip('﻿').strip()
+              result = resend.Emails.send({
+                  'from': 'BOI Alerts <alerts@bricksofindia.com>',
+                  'to': ['abhinav@bricksofindia.com'],
+                  'subject': '[BOI] IG token auto-refresh FAILED — manual action needed before expiry',
+                  'html': '<p>ig-token-refresh workflow failed. Check the run logs. If not fixed, Instagram posting stops when the current token expires (60 days from last successful exchange).</p>',
+              })
+              print(f'[alert] Email sent. ID: {result.get("id")}')
+          except Exception as exc:
+              # If the alert itself breaks, leave a loud, specific trace instead
+              # of the original workflow failure going unexplained with no signal
+              # at all in either the log or the inbox.
+              print(f'[alert] FAILED TO SEND ALERT EMAIL: {type(exc).__name__}: {exc}')
+              raise
+          PY

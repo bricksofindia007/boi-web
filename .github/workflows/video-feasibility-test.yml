@@ -1,0 +1,104 @@
+name: Feasibility test (cloud architecture)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  feasibility:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Task 3
+        uses: ./.github/actions/private-judge-text
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg
+          QUIET
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/video/requirements.txt
+
+      - name: Task 7
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          echo "CPU:"; nproc
+          echo "Memory:"; free -h
+          echo "Disk:"; df -h /
+          QUIET
+      - name: Task 8
+        env:
+          BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
+          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/video-system.txt
+          QUIET
+
+      - name: Task 9
+        working-directory: scripts/video
+        env:
+          BOI_VIDEO_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/video-system.txt
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_SOCIAL_API_KEY: ${{ secrets.GEMINI_SOCIAL_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          BRICKSET_API_KEY: ${{ secrets.BRICKSET_API_KEY }}
+          REBRICKABLE_API_KEY: ${{ secrets.REBRICKABLE_API_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          ( while true; do date +%s; free -m | awk 'NR==2{print $3}'; sleep 2; done > ../../mem_samples.txt ) &
+          SAMPLER_PID=$!
+
+          START=$(date +%s)
+          /usr/bin/time -v python engine.py --pick 1 --placeholder-anchors 2> time_output.txt
+          EXIT_CODE=$?
+          END=$(date +%s)
+
+          kill $SAMPLER_PID 2>/dev/null || true
+
+          echo "=== EXIT CODE: $EXIT_CODE ==="
+          echo "=== WALL CLOCK: $((END - START)) seconds ==="
+          echo "=== /usr/bin/time -v output ==="
+          cat time_output.txt
+          echo "=== Peak memory from sampler (MB) ==="
+          awk 'NR % 2 == 0' ../../mem_samples.txt | sort -n | tail -1
+
+          exit $EXIT_CODE
+          QUIET
+      - name: Task 10
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: feasibility-test-output
+          path: |
+            scripts/video/output/*.mp4
+            scripts/video/time_output.txt
+            mem_samples.txt
+          retention-days: 7
+          if-no-files-found: warn
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

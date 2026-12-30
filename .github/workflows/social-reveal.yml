@@ -1,0 +1,26 @@
+name: BOI Social Reveal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reveal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      REVEAL_POSTS_ENABLED: ${{ vars.REVEAL_POSTS_ENABLED || '0' }}
+    steps:
+      - name: Heartbeat
+        run: echo "heartbeat $(date -u +%FT%TZ) reveal flag=${REVEAL_POSTS_ENABLED}"
+
+      - name: Task 2
+        run: |
+          if [ "$REVEAL_POSTS_ENABLED" != "1" ]; then
+            echo "REVEAL_POSTS_ENABLED is off: nothing run, nothing posted."
+            exit 0
+          fi
+          echo "Flag on. This build has no posting step: it writes the dry-run manifest only."
+          exit 0

@@ -1,0 +1,58 @@
+name: Daily topic-queue rule
+
+on:
+  schedule:
+    - cron: '45 4 * * *'   # daily
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Apply the rejections (false = dry run only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  topic-queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - name: Task 5
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          APPLY_INPUT: ${{ inputs.apply }}
+          APPLY_VARIABLE: ${{ vars.TOPIC_QUEUE_APPLY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            APPLY="$APPLY_VARIABLE"
+          else
+            APPLY="$APPLY_INPUT"
+          fi
+          if [ "$APPLY" = "true" ]; then
+            node scripts/ci/topic-queue-rule.mjs --apply --backup=topic-queue-backup.json
+          else
+            node scripts/ci/topic-queue-rule.mjs --backup=topic-queue-backup.json
+          fi
+          QUIET
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

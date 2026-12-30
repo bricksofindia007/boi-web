@@ -1,0 +1,62 @@
+name: Migration parity
+
+on:
+  schedule:
+    - cron: '40 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Task 4
+        env:
+          CI_READONLY_DB_URL: ${{ secrets.CI_READONLY_DB_URL }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          if [ -z "$CI_READONLY_DB_URL" ]; then echo "::error::CI_READONLY_DB_URL not configured -- parity NOT checked"; exit 1; fi
+          psql "$CI_READONLY_DB_URL" -X -At -v ON_ERROR_STOP=1 \
+            -c "select version from supabase_migrations.schema_migrations order by version" > "$RUNNER_TEMP/prod_versions.txt"
+          echo "production rows: $(wc -l < "$RUNNER_TEMP/prod_versions.txt")"
+          QUIET
+      - name: Task 5
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          set +e
+          F1="$RUNNER_TEMP/drift1"; mkdir -p "$F1"; cp supabase/migrations/*.sql "$F1/"; : > "$F1/20000101000000_drift_fixture.sql"
+          node scripts/ci/migration-parity.mjs --prod "$RUNNER_TEMP/prod_versions.txt" --dir "$F1"; r1=$?
+          F2="$RUNNER_TEMP/drift2"; mkdir -p "$F2"; cp supabase/migrations/*.sql "$F2/"; rm "$F2/$(ls supabase/migrations/*.sql | head -1 | xargs basename)"
+          node scripts/ci/migration-parity.mjs --prod "$RUNNER_TEMP/prod_versions.txt" --dir "$F2"; r2=$?
+          set -e
+          if [ "$r1" -ne 1 ] || [ "$r2" -ne 1 ]; then echo "::error::parity check did not fail on a drift fixture (exit $r1/$r2)"; exit 1; fi
+          echo "Self-test OK: both drift fixtures failed as expected"
+          QUIET
+      - name: Task 6
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          node scripts/ci/migration-parity.mjs --prod "$RUNNER_TEMP/prod_versions.txt"
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

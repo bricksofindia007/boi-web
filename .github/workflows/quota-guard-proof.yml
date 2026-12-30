@@ -1,0 +1,91 @@
+name: Quota guard live proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  gate-simulated:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: quota-guard-proof (simulated)
+      needs: 'read,write,upload'
+      simulate: 'storage_mb=800'
+    secrets: inherit
+
+  assert-gate-closed:
+    needs: [gate-simulated]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Task 1
+        run: |
+          echo "gate-simulated proceed=${{ needs.gate-simulated.outputs.proceed }}"
+          test "${{ needs.gate-simulated.outputs.proceed }}" = "false"
+
+  inline-upload-simulated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install supabase==2.31.0 resend==0.7.0 python-dotenv requests
+      - name: Task 5
+        working-directory: scripts/video
+        env:
+          SUPABASE_URL:              ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY:            ${{ secrets.RESEND_API_KEY }}
+          BOI_QUOTA_SIMULATE:        'storage_mb=800'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          python - <<'PY'
+          import os
+          from supabase import create_client
+          from quota import guard_upload, QuotaBlockedError
+
+          class NoStorage:
+              """Wraps the client: any storage access fails the proof."""
+              def __init__(self, sb): self._sb = sb
+              def rpc(self, *a, **k): return self._sb.rpc(*a, **k)
+              @property
+              def storage(self): raise AssertionError('Storage was touched -- guard did not refuse first')
+
+          sb = NoStorage(create_client(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_ROLE_KEY'].strip().lstrip('﻿')))
+          try:
+              guard_upload(sb, 'VID-P4 (proof)', 'proof dummy video')
+          except QuotaBlockedError as e:
+              print(f'PASS: upload refused before Storage: {e}')
+          else:
+              raise SystemExit('FAIL: upload guard allowed a simulated 800 MB reading')
+          PY
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
+
+  gate-real:
+    needs: [gate-simulated, inline-upload-simulated]
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: quota-guard-proof (real reading)
+      needs: 'read,write,upload'
+    secrets: inherit

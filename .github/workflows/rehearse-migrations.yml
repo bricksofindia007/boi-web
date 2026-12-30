@@ -1,0 +1,105 @@
+name: rehearse-migrations
+
+on:
+  push:
+    branches: [migration-rehearsal, price-read-functions, release/price-reads]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    name: Rehearse migrations on a throwaway database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: supabase/postgres:17.6.1.066
+        env:
+          POSTGRES_PASSWORD: rehearsal-only-container
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: supabase_admin
+      PGPASSWORD: rehearsal-only-container
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+      - name: Task 3
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 3" <<'QUIET'
+          set +o pipefail
+          sudo apt-get install -y postgresql-client > /dev/null
+          QUIET
+      - name: Task 4
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
+          set +o pipefail
+          psql -v ON_ERROR_STOP=1 -q -f scripts/rehearsal/setup.sql
+          QUIET
+      - name: Task 5
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
+          set +o pipefail
+          set +u
+          results=""
+          for f in $(ls supabase/migrations/*.sql | sort); do
+            if psql -1 -v ON_ERROR_STOP=1 -q -f "$f" > /tmp/out.txt 2>&1; then
+              results="$results\nPASS  $f"
+            else
+              results="$results\nFAIL  $f"
+              tail -20 /tmp/out.txt
+              echo "$results" > rehearsal-result.txt
+              cat rehearsal-result.txt >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
+          echo "$results" > rehearsal-result.txt
+          cat rehearsal-result.txt >> "$GITHUB_STEP_SUMMARY"
+          QUIET
+      - name: Task 6
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
+          set +o pipefail
+          psql -q -v ON_ERROR_STOP=1 -f scripts/rehearsal/anon-expect.sql
+          QUIET
+      - name: Task 7
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
+          set +o pipefail
+          psql -q -v ON_ERROR_STOP=1 -f scripts/rehearsal/privileges-check.sql
+          QUIET
+      - name: Task 8
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
+          set +o pipefail
+          for f in $(ls supabase/rehearsal/*.sql 2>/dev/null | sort); do
+            echo "applying $f"
+            psql -1 -v ON_ERROR_STOP=1 -q -f "$f" || { echo "FAIL $f"; exit 1; }
+          done
+          echo "rehearsal files applied (none is fine)"
+          QUIET
+      - name: Task 9
+        if: failure()
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
+          set +o pipefail
+          psql -q -f scripts/rehearsal/diag.sql
+          QUIET
+      - if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"

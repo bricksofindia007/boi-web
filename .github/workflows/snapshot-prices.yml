@@ -1,0 +1,86 @@
+name: Daily price snapshot
+
+on:
+  schedule:
+    - cron: '10 3 * * *'  # 03:10 UTC daily = 08:40 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quota-gate:
+    uses: ./.github/workflows/quota-gate.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      job: snapshot-prices
+      needs: 'read,write'
+    secrets: inherit
+
+  snapshot:
+    needs: [quota-gate]
+    if: needs.quota-gate.outputs.proceed == 'true'
+    name: Write daily price snapshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Put the job files in place
+        uses: ./.github/actions/private-files
+        with:
+          token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Task 5
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
+          node scripts/snapshot-prices.js
+          QUIET
+
+      - name: Task 6
+        if: failure()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[snapshot-prices-failed] Daily snapshot failed on ${new Date().toISOString().slice(0, 10)}`,
+              body: [
+                '## Daily price snapshot failed',
+                '',
+                `**Workflow run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                '',
+                '**Common causes:**',
+                '- Supabase connection issue (check NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY secrets)',
+                '- store_prices table empty — upstream scraper (scrape-prices.yml) may have failed',
+                '- price_snapshots table not yet created — apply db/migrations/001_price_snapshots.sql in Supabase dashboard',
+                '',
+                'Check the run log for the specific error. Re-run via Actions → Daily price snapshot → Run workflow.',
+              ].join('\n'),
+              labels: ['snapshot-prices-failed'],
+            });
+
+      - name: Store repair detail for review
+        if: always()
+        continue-on-error: true
+        env:
+          BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet-store.sh"
