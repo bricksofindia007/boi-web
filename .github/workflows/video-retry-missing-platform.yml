@@ -29,10 +29,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg tesseract-ocr
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/video-retry-missing-platform/1.sh"
 
       - name: Install Python dependencies
         run: pip install -r scripts/video/requirements.txt
@@ -41,9 +38,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/video-system.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/video-retry-missing-platform/2.sh"
 
       - name: Task 7
         working-directory: scripts/video
@@ -55,10 +50,7 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          python engine.py --retry-missing-platform
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/video-retry-missing-platform/3.sh"
       - if: always()
         continue-on-error: true
         env:
@@ -89,10 +81,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg tesseract-ocr
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/video-retry-missing-platform/4.sh"
 
       - name: Install Python dependencies
         run: pip install -r scripts/video/requirements.txt
@@ -106,10 +95,7 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          python publish_quiet_panic.py --retry-missing-platform
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/video-retry-missing-platform/5.sh"
       - if: always()
         continue-on-error: true
         env:

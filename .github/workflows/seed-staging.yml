@@ -35,20 +35,14 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OUT_DIR: seed-out
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/db-migrate.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/seed-staging/1.sh"
       - name: Task 6
         env:
           PROD_URL: ${{ secrets.CI_READONLY_DB_URL }}
           STAGING_URL: ${{ secrets.STAGING_DB_URL }}
           OUT_DIR: seed-out
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/seed-staging.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/seed-staging/2.sh"
       - if: always()
         continue-on-error: true
         env:

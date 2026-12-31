@@ -27,30 +27,22 @@ jobs:
 
       - name: Task 5
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          node scripts/probes/legoin-availability-matrix.mjs --out out/matrix-node
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/legoin-availability-matrix/1.sh"
 
       - name: Task 6
         env:
           MATRIX_RUNTIME: tsx
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          npx tsx scripts/probes/legoin-availability-matrix.mjs --out out/matrix-tsx
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/legoin-availability-matrix/2.sh"
 
       - name: Task 7
         if: always()
         env:
+          QV1: ${{ github.run_id }}
           BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
         continue-on-error: true
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          bash scripts/ci/push-to-boi-ops.sh out legoin-matrix/${{ github.run_id }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/legoin-availability-matrix/3.sh"
       - if: always()
         continue-on-error: true
         env:

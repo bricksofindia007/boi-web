@@ -27,15 +27,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          node scripts/audit/anon-probe.mjs | tee probe.txt
-          {
-            echo '```'
-            cat probe.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/anon-probe/1.sh"
       - if: always()
         continue-on-error: true
         env:

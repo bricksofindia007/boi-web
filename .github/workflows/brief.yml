@@ -32,12 +32,12 @@ jobs:
           token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
       - id: check
         env:
+          QV1: ${{ github.event_name }}
+          QV2: ${{ inputs.source }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          node scripts/ci/same-day-guard.mjs brief.yml "$GITHUB_RUN_ID" "${{ github.event_name }}" "${{ inputs.source }}" >> "$GITHUB_OUTPUT"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/brief/1.sh"
 
       - name: Store repair detail for review
         if: always()
@@ -89,9 +89,7 @@ jobs:
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
           QUOTA_STATE_FILE: .quota-state/state.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          node scripts/morning-brief.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/brief/2.sh"
 
       - name: Store repair detail for review
         if: always()

@@ -40,17 +40,12 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" 18bf417aeb0a8781ff6cf16915ad285051cc7dd8 scripts/store-age-check.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/store-age-daily/1.sh"
 
       - name: Task 5
         if: steps.age.outcome == 'failure'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          npm ci --no-audit --no-fund
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/store-age-daily/2.sh"
 
       - name: Send failure alert
         if: steps.age.outcome == 'failure'
@@ -62,18 +57,12 @@ jobs:
           STEP_OUTCOMES:  '{"Newest price per store must be under 36 hours old": "${{ steps.age.outcome }}"}'
           EXTRA_DETAIL:   'A store has had no new price for more than 36 hours. Check the scrape runs for that store and the store site.'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/store-age-daily/3.sh"
 
       - name: Task 7
         if: steps.age.outcome == 'failure'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          echo "::error::a store has no price newer than 36 hours; alert email already sent"
-          exit 1
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/store-age-daily/4.sh"
       - name: Store repair detail for review
         if: always()
         continue-on-error: true

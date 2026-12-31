@@ -57,11 +57,10 @@ jobs:
       - name: Task 5
         id: populate
         continue-on-error: true
+        env:
+          QV1: ${{ inputs.dry_run == true && '--dry-run' || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          node scripts/populate-mrp.js ${{ inputs.dry_run == true && '--dry-run' || '' }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/populate-mrp/1.sh"
 
       - name: Send failure alert
         if: steps.populate.outcome == 'failure'
@@ -72,22 +71,14 @@ jobs:
           WORKFLOW_NAME:  populate-mrp
           STEP_OUTCOMES:  '{"Run populate-mrp.js": "${{ steps.populate.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/populate-mrp/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.populate.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          if [ "${{ steps.populate.outcome }}" = "failure" ]; then
-            echo "::error::populate-mrp.js failed — see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "populate-mrp.js completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/populate-mrp/3.sh"
       - if: always()
         continue-on-error: true
         env:

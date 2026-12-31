@@ -33,37 +33,25 @@ jobs:
       - name: ESLint
         id: lint
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          npm run lint
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/code-audit/1.sh"
         continue-on-error: true
 
       - name: Task 6
         id: typecheck
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          npx tsc --noEmit
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/code-audit/2.sh"
         continue-on-error: true
 
       - name: Task 7
         id: audit
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/npm-audit-check.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/code-audit/3.sh"
         continue-on-error: true
 
       - name: Secrets manifest audit
         id: secrets
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          node scripts/audit-secrets-manifest.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/code-audit/4.sh"
         continue-on-error: true
 
       - name: Send failure alert
@@ -77,10 +65,7 @@ jobs:
           AUDIT_OUTCOME:     ${{ steps.audit.outcome }}
           SECRETS_OUTCOME:   ${{ steps.secrets.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
-          set +o pipefail
-          node scripts/code-audit-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" < "$GITHUB_WORKSPACE/scripts/steps/code-audit/5.sh"
 
       - name: Task 10
         if: always()
@@ -90,14 +75,7 @@ jobs:
           AUDIT_OUTCOME:     ${{ steps.audit.outcome }}
           SECRETS_OUTCOME:   ${{ steps.secrets.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          if [ "$LINT_OUTCOME" = "failure" ] || [ "$TYPECHECK_OUTCOME" = "failure" ] || [ "$AUDIT_OUTCOME" = "failure" ] || [ "$SECRETS_OUTCOME" = "failure" ]; then
-            echo "::error::code-audit failed -- lint=$LINT_OUTCOME typecheck=$TYPECHECK_OUTCOME audit=$AUDIT_OUTCOME secrets=$SECRETS_OUTCOME (see step logs above for details; alert email already sent)"
-            exit 1
-          fi
-          echo "All code-audit checks passed."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/code-audit/6.sh"
       - if: always()
         continue-on-error: true
         env:

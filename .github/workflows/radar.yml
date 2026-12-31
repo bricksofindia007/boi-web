@@ -52,37 +52,27 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db radar/sources.json radar/qualify-threshold.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/radar/1.sh"
 
       - name: Task 6
         env:
           BOI_SOURCES_PATH: ${{ runner.temp }}/boi-jobs-files/radar/sources.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          node scripts/radar/fetch-rss.js
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/radar/2.sh"
 
       - name: Task 7
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          node scripts/radar/dedupe-signals.js
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/radar/3.sh"
 
       - name: Task 8
         env:
           BOI_QUALIFY_THRESHOLD_PATH: ${{ runner.temp }}/boi-jobs-files/radar/qualify-threshold.txt
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" <<'QUIET'
-          node scripts/radar/classify-signals.js
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" < "$GITHUB_WORKSPACE/scripts/steps/radar/4.sh"
 
       - name: Task 9
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q5" <<'QUIET'
-          node scripts/radar/opinion-cadence.js
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q5" < "$GITHUB_WORKSPACE/scripts/steps/radar/5.sh"
 
       - name: Store repair detail for review
         if: always()

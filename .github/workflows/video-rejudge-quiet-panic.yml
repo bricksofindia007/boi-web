@@ -37,9 +37,7 @@ jobs:
           ROW_IDS: ${{ inputs.row_ids }}
           READ_ONLY: ${{ inputs.read_only }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          python rejudge_quiet_panic.py $([ "$READ_ONLY" = "true" ] && echo --read-only) $ROW_IDS
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/video-rejudge-quiet-panic/1.sh"
 
       - name: Store repair detail for review
         if: always()

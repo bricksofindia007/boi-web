@@ -65,27 +65,19 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/drafting-text.ts prompts/news-writer-rules.json
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/generate-drafts/1.sh"
 
       - name: Task 6
         env:
           BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          node scripts/build/write-drafting-text.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/generate-drafts/2.sh"
 
       - name: Task 7
         env:
           BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          node scripts/build/write-news-writer-rules.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/generate-drafts/3.sh"
 
       - name: Task 8
         env:
@@ -93,9 +85,7 @@ jobs:
           SMOKE_TEST: ${{ inputs.smoke_test && '1' || '' }}
           GEMINI_API_KEY: ${{ inputs.smoke_test && 'smoke_test_invalid_key_force_400' || secrets.GEMINI_API_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" <<'QUIET'
-          npx tsx scripts/generate-approved-drafts.ts --limit "$RUN_LIMIT"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" < "$GITHUB_WORKSPACE/scripts/steps/generate-drafts/4.sh"
 
       - name: Store repair detail for review
         if: always()

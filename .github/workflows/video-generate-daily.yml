@@ -48,13 +48,12 @@ jobs:
           token: ${{ secrets.BOI_JOBS_READ_TOKEN }}
       - id: check
         env:
+          QV1: ${{ github.event_name }}
+          QV2: ${{ inputs.source }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 3" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/same-day-guard.mjs video-generate-daily.yml "$GITHUB_RUN_ID" "${{ github.event_name }}" "${{ inputs.source }}" >> "$GITHUB_OUTPUT"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 3" < "$GITHUB_WORKSPACE/scripts/steps/video-generate-daily/1.sh"
       - if: always()
         continue-on-error: true
         env:
@@ -87,10 +86,7 @@ jobs:
       - name: Install system dependencies
         timeout-minutes: 8
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/video-generate-daily/2.sh"
 
       - name: Install Python dependencies
         run: pip install -r scripts/video/requirements.txt
@@ -103,10 +99,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          python day_ai_total.py
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/video-generate-daily/3.sh"
 
       - name: Task 8
         uses: actions/cache@v4
@@ -118,9 +111,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db  prompts/video-system.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" < "$GITHUB_WORKSPACE/scripts/steps/video-generate-daily/4.sh"
 
       - name: Task 10
         working-directory: scripts/video
@@ -138,14 +129,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RERENDER_ID: ${{ github.event.inputs.rerender_id }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          if [ -n "$RERENDER_ID" ]; then
-            python engine.py --rerender "$RERENDER_ID"
-          else
-            python engine.py --cloud-generate
-          fi
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/video-generate-daily/5.sh"
       - if: always()
         continue-on-error: true
         env:

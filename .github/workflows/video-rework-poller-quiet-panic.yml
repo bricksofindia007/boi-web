@@ -79,10 +79,7 @@ jobs:
       - name: Install ffmpeg
         timeout-minutes: 8
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/video-rework-poller-quiet-panic/1.sh"
 
       - name: Task 7
         uses: actions/setup-node@v6
@@ -97,13 +94,12 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2_qp_condensed.md codex/BOI_Codex_v2_qp_trimmed.md prompts/quiet-panic-system.txt prompts/quiet-panic-persona.txt prompts/quiet-panic-reference-scripts.json
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/video-rework-poller-quiet-panic/2.sh"
 
       - name: Task 10
         working-directory: scripts/video
         env:
+          QV1: ${{ github.event.inputs.row_id }}
           BOI_CODEX_QP_CONDENSED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_condensed.md
           BOI_CODEX_QP_TRIMMED_PATH: ${{ runner.temp }}/boi-jobs-files/codex/BOI_Codex_v2_qp_trimmed.md
           BOI_QUIET_PANIC_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/quiet-panic-system.txt
@@ -127,18 +123,7 @@ jobs:
           LITERAL_EXTRA_WORDS: ${{ github.event.inputs.literal_extra_words }}
           LITERAL_VERDICT: ${{ github.event.inputs.literal_verdict }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          if [ -n "$SEND_REVIEW_EMAIL_ROW_ID" ]; then
-            python rework_quiet_panic.py --send-review-email "$SEND_REVIEW_EMAIL_ROW_ID"
-          elif [ -n "$ROW_ID" ] && [ -n "$LITERAL_SEGMENTS_FILE" ]; then
-            python rework_quiet_panic.py --row-id "$ROW_ID" --literal-segments "$LITERAL_SEGMENTS_FILE" --literal-verdict "$LITERAL_VERDICT" --literal-extra-words "$LITERAL_EXTRA_WORDS"
-          elif [ -n "$ROW_ID" ]; then
-            python rework_quiet_panic.py --row-id "${{ github.event.inputs.row_id }}"
-          else
-            python rework_quiet_panic.py --poll-and-rework
-          fi
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/video-rework-poller-quiet-panic/3.sh"
       - if: always()
         continue-on-error: true
         env:

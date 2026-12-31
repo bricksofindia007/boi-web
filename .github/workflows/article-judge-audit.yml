@@ -43,9 +43,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db article-judge/prompt.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/article-judge-audit/1.sh"
 
       - name: Judge
         env:
@@ -58,19 +56,15 @@ jobs:
           ARTICLE_JUDGE_TOKEN_BUDGET: ${{ inputs.token_budget }}
           OUT_DIR: article-judge-out
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          python scripts/video/article_coherence.py
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/article-judge-audit/2.sh"
       - name: Task 8
         if: always()
         continue-on-error: true
         env:
+          QV1: ${{ github.run_id }}
           BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          bash scripts/ci/push-to-boi-ops.sh article-judge-out article-judge/${{ github.run_id }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/article-judge-audit/3.sh"
 
       - name: Store repair detail for review
         if: always()

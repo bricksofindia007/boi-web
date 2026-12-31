@@ -55,11 +55,10 @@ jobs:
       - name: Task 5
         id: refresh
         continue-on-error: true
+        env:
+          QV1: ${{ inputs.dry_run != true && '--apply' || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          node scripts/mrp-fix-apply-2026-07-09.mjs ${{ inputs.dry_run != true && '--apply' || '' }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/mrp-refresh/1.sh"
 
       - name: Send failure alert
         if: steps.refresh.outcome == 'failure'
@@ -70,22 +69,14 @@ jobs:
           WORKFLOW_NAME:  mrp-refresh
           STEP_OUTCOMES:  '{"Re-verify MRP against live Toycra catalog": "${{ steps.refresh.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/mrp-refresh/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.refresh.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          if [ "${{ steps.refresh.outcome }}" = "failure" ]; then
-            echo "::error::mrp-fix-apply-2026-07-09.mjs failed — see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "mrp-fix-apply-2026-07-09.mjs completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/mrp-refresh/3.sh"
       - if: always()
         continue-on-error: true
         env:

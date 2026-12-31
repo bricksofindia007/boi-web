@@ -33,136 +33,84 @@ jobs:
       - name: Task 5
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_cadence test_cadence_mwf test_vidqp_slot -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/1.sh"
 
       - name: Task 6
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_slot_coverage test_posting_switch -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/2.sh"
 
       - name: Task 7
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_publish_kinds -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/3.sh"
       - name: Task 8
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/video-system.txt prompts/social-system.txt prompts/quiet-panic-system.txt prompts/quiet-panic-persona.txt prompts/caption-scope-note.txt prompts/caption-disclaimer.txt prompts/quiet-panic-reference-scripts.json codex/BOI_Codex_v2.md codex/BOI_Codex_v2_qp_condensed.md codex/BOI_Codex_v2_qp_trimmed.md
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/4.sh"
 
       - name: Task 9
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
-          set +o pipefail
-          pip install --quiet requests num2words pillow python-dotenv
-          python scripts/ci/prove_private_files.py "$RUNNER_TEMP/boi-jobs-files"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/5.sh"
       - name: Task 10
         working-directory: scripts/video
         env:
           BOI_VIDEO_PROMPT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/video-system.txt
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_model_swap -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/6.sh"
 
       - name: Task 11
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_coherence_judge test_article_coherence -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/7.sh"
 
       - name: Task 12
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 12" <<'QUIET'
-          set +o pipefail
-          pip install --quiet requests num2words pillow python-dotenv
-          python -m unittest test_gates_g10 -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 12" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/8.sh"
       - name: Task 13
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_spoken_price -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/9.sh"
 
       - name: Task 14
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_next_set -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/10.sh"
 
       - name: Task 15
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_reserve -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/11.sh"
 
       - name: Task 16
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 16" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_reserve_housekeeping -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 16" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/12.sh"
 
       - name: Task 17
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 17" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_qc_fallback -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 17" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/13.sh"
       - name: Task 18
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 18" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_qp_selection test_qp_price_plausibility -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 18" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/14.sh"
 
       - name: Task 19
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 19" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_av_duration -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 19" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/15.sh"
 
       - name: Task 20
         working-directory: scripts/video
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 20" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_price_baseline -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 20" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/16.sh"
 
       - name: Task 21
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 21" <<'QUIET'
-          set +o pipefail
-          python -m unittest config.test_quota_guard -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 21" < "$GITHUB_WORKSPACE/scripts/steps/video-cadence-tests/17.sh"
       - if: always()
         continue-on-error: true
         env:

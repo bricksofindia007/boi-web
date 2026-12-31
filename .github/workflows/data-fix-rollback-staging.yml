@@ -37,10 +37,7 @@ jobs:
           BACKUP_TABLE: ${{ inputs.backup_table }}
           DATABASE_URL: ${{ secrets.MIGRATE_DB_URL }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/data-fix-rollback.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/data-fix-rollback-staging/1.sh"
       - if: always()
         continue-on-error: true
         env:

@@ -26,10 +26,7 @@ jobs:
 
       - name: Task 4
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          node scripts/lint-check-name-ownership.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/content-quality-ownership-lint/1.sh"
       - if: always()
         continue-on-error: true
         env:

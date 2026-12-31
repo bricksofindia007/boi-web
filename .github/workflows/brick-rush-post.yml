@@ -47,24 +47,22 @@ jobs:
       - name: Task 5
         working-directory: social-automation
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_post_prepared test_brick_rush_auto -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/brick-rush-post/1.sh"
       - name: Post
         if: github.event_name == 'workflow_dispatch'
         working-directory: social-automation
         env:
+          QV1: ${{ inputs.manifest }}
+          QV2: ${{ inputs.day }}
+          QV3: ${{ inputs.piece }}
+          QV4: ${{ inputs.platforms }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          python post_prepared.py --manifest "campaigns/${{ inputs.manifest }}" --day "${{ inputs.day }}" --piece "${{ inputs.piece }}" --platforms "${{ inputs.platforms }}"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/brick-rush-post/2.sh"
       - name: Task 7
         if: github.event_name == 'schedule'
         working-directory: social-automation
@@ -76,10 +74,7 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          python brick_rush_auto.py --manifest campaigns/brick-rush-2026.json
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/brick-rush-post/3.sh"
       - if: always()
         continue-on-error: true
         env:

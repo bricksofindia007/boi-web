@@ -29,10 +29,7 @@ jobs:
           CURRENT_BUILD_ID: ${{ inputs.current_build_id }}
           MODE: dry-run
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/r2-prune-builds.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/r2-prune-dry-run/1.sh"
       - if: always()
         continue-on-error: true
         env:
