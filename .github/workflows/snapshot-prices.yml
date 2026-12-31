@@ -50,9 +50,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          node scripts/snapshot-prices.js
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/snapshot-prices/1.sh"
 
       - name: Task 6
         if: failure()

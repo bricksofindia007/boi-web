@@ -37,18 +37,14 @@ jobs:
       - name: Task 5
         working-directory: scripts/video
         env:
+          QV1: ${{ github.event_name }}
+          QV2: ${{ inputs.dry_run }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
-            python missed_slot_watchdog.py --dry-run
-          else
-            python missed_slot_watchdog.py
-          fi
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/video-missed-slot-watchdog/1.sh"
 
       - name: Store repair detail for review
         if: always()

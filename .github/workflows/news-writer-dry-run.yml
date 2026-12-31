@@ -64,36 +64,26 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/drafting-text.ts prompts/news-writer-rules.json
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/news-writer-dry-run/1.sh"
 
       - name: Task 7
         env:
           BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          node scripts/build/write-drafting-text.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/news-writer-dry-run/2.sh"
 
       - name: Task 8
         env:
           BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          node scripts/build/write-news-writer-rules.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/news-writer-dry-run/3.sh"
 
       - name: Task 9
         env:
           DRY_RUN: '1'
           DRY_RUN_IDS: ${{ inputs.topic_ids }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" <<'QUIET'
-          npx tsx scripts/generate-approved-drafts.ts --limit 5
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q4" < "$GITHUB_WORKSPACE/scripts/steps/news-writer-dry-run/4.sh"
       - if: always()
         continue-on-error: true
         env:

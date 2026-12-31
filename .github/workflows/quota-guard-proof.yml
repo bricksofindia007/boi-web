@@ -50,29 +50,7 @@ jobs:
           RESEND_API_KEY:            ${{ secrets.RESEND_API_KEY }}
           BOI_QUOTA_SIMULATE:        'storage_mb=800'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          python - <<'PY'
-          import os
-          from supabase import create_client
-          from quota import guard_upload, QuotaBlockedError
-
-          class NoStorage:
-              """Wraps the client: any storage access fails the proof."""
-              def __init__(self, sb): self._sb = sb
-              def rpc(self, *a, **k): return self._sb.rpc(*a, **k)
-              @property
-              def storage(self): raise AssertionError('Storage was touched -- guard did not refuse first')
-
-          sb = NoStorage(create_client(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_ROLE_KEY'].strip().lstrip('﻿')))
-          try:
-              guard_upload(sb, 'VID-P4 (proof)', 'proof dummy video')
-          except QuotaBlockedError as e:
-              print(f'PASS: upload refused before Storage: {e}')
-          else:
-              raise SystemExit('FAIL: upload guard allowed a simulated 800 MB reading')
-          PY
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/quota-guard-proof/1.sh"
       - if: always()
         continue-on-error: true
         env:

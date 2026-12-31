@@ -42,10 +42,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 ffmpeg
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/video-rejection-reminder/1.sh"
 
       - name: Install Python dependencies
         run: pip install -r scripts/video/requirements.txt
@@ -54,9 +51,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/video-system.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/video-rejection-reminder/2.sh"
 
       - name: Task 8
         working-directory: scripts/video
@@ -66,10 +61,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          python engine.py --check-rejection-reminder
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/video-rejection-reminder/3.sh"
       - if: always()
         continue-on-error: true
         env:

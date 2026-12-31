@@ -26,10 +26,7 @@ jobs:
       - run: npm ci
       - name: Task 5
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          bash scripts/ci/staging-rest-readonly.sh
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/staging-rest-readonly-check/1.sh"
       - if: always()
         continue-on-error: true
         env:

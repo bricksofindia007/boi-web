@@ -34,25 +34,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          missing=""
-          command -v ffmpeg >/dev/null || missing="$missing ffmpeg"
-          command -v tesseract >/dev/null || missing="$missing tesseract-ocr"
-          if [ -z "$missing" ]; then
-            echo "ffmpeg and tesseract are already installed; skipping the package update"
-            exit 0
-          fi
-          for attempt in 1 2; do
-            if timeout 120 sudo apt-get update -y -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
-               && timeout 900 sudo apt-get install -y -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=20 $missing; then
-              exit 0
-            fi
-            echo "package step attempt $attempt failed"
-          done
-          echo "package step failed on both attempts; stopping"
-          exit 1
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/video-publish-poller/1.sh"
       - name: Install Python dependencies
         run: pip install -r scripts/video/requirements.txt
 
@@ -60,9 +42,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/video-system.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/video-publish-poller/2.sh"
 
       - name: Task 8
         working-directory: scripts/video
@@ -75,10 +55,7 @@ jobs:
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          python engine.py --poll-and-publish
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/video-publish-poller/3.sh"
       - if: always()
         continue-on-error: true
         env:

@@ -55,10 +55,10 @@ jobs:
       - name: Task 5
         id: guard
         continue-on-error: true
+        env:
+          QV1: ${{ inputs.dry_run == true && '--dry-run' || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          node scripts/radar/guide-staleness-guard.js ${{ inputs.dry_run == true && '--dry-run' || '' }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/guide-staleness-monthly/1.sh"
 
       - name: Send failure alert
         if: steps.guard.outcome == 'failure'
@@ -69,20 +69,14 @@ jobs:
           WORKFLOW_NAME:  guide-staleness-monthly
           STEP_OUTCOMES:  '{"Check oldest guides for staleness": "${{ steps.guard.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/guide-staleness-monthly/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.guard.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          if [ "${{ steps.guard.outcome }}" = "failure" ]; then
-            echo "::error::guide-staleness-guard.js failed — see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "guide-staleness-guard.js completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/guide-staleness-monthly/3.sh"
 
       - name: Store repair detail for review
         if: always()

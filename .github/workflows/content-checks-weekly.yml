@@ -33,24 +33,15 @@ jobs:
 
       - name: Task 5
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          npx tsx scripts/check-review-schema-integrity.ts
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/content-checks-weekly/1.sh"
 
       - name: Task 6
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          node scripts/check-cmf-coverage.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/content-checks-weekly/2.sh"
 
       - name: Task 7
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          npx tsx scripts/check-set-mention-links.ts
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/content-checks-weekly/3.sh"
       - if: always()
         continue-on-error: true
         env:

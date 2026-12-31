@@ -56,10 +56,10 @@ jobs:
       - name: Task 5
         id: queue
         continue-on-error: true
+        env:
+          QV1: ${{ inputs.dry_run == true && '--dry-run' || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          node scripts/radar/queue-weekly-guide.js ${{ inputs.dry_run == true && '--dry-run' || '' }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/generate-guide-weekly/1.sh"
 
       - name: Send failure alert
         if: steps.queue.outcome == 'failure'
@@ -70,20 +70,14 @@ jobs:
           WORKFLOW_NAME:  generate-guide-weekly
           STEP_OUTCOMES:  '{"Queue next Guides topic": "${{ steps.queue.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/generate-guide-weekly/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.queue.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          if [ "${{ steps.queue.outcome }}" = "failure" ]; then
-            echo "::error::queue-weekly-guide.js failed — see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "queue-weekly-guide.js completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/generate-guide-weekly/3.sh"
 
       - name: Store repair detail for review
         if: always()

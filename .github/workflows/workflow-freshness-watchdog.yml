@@ -33,52 +33,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/workflow-freshness.mjs
-          echo "stale_count=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/stale.json")).length)')" >> "$GITHUB_OUTPUT"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/workflow-freshness-watchdog/1.sh"
       - name: Task 5
         if: steps.check.outputs.stale_count != '0'
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           BRIEF_EMAIL: ${{ secrets.BRIEF_EMAIL }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          node -e '
-            (async () => {
-              const apiKey = process.env.RESEND_API_KEY.split(String.fromCharCode(65279)).join("").trim();
-              const stale = JSON.parse(require("fs").readFileSync("/tmp/stale.json"));
-              const errors = JSON.parse(require("fs").readFileSync("/tmp/errors.json"));
-              const off = JSON.parse(require("fs").readFileSync("/tmp/off.json"));
-              const lines = [
-                `${stale.length} watched workflow(s) have gone stale -- no recent run within their expected interval.`,
-                "",
-                ...stale.map((s) => `- ${s.file}: ${s.reason}`),
-                ...(errors.length ? ["", `${errors.length} workflow(s) could not be checked:`, ...errors.map((e) => `- ${e.file}: ${e.error}`)] : []),
-                ...(off.length ? ["", `Switched off, not checked for freshness: ${off.map((o) => `${o.file} (${o.state}${o.since ? " since " + o.since.slice(0, 10) : ""})`).join("; ")}.`] : []),
-                "",
-                "Check: https://github.com/'"$GITHUB_REPOSITORY"'/actions",
-              ];
-              const resp = await fetch("https://api.resend.com/emails", {
-                method: "POST",
-                headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  from: "BOI Alerts <alerts@bricksofindia.com>",
-                  to: [process.env.BRIEF_EMAIL || "abhinav@bricksofindia.com"],
-                  subject: `BOI Watchdog: ${stale.length} scheduled workflow(s) gone stale`,
-                  text: lines.join("\n"),
-                }),
-              });
-              if (!resp.ok) {
-                console.error("Email send failed:", resp.status, await resp.text());
-                process.exit(1);
-              }
-              console.log("Alert email sent.");
-            })();
-          '
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/workflow-freshness-watchdog/2.sh"
       - if: always()
         continue-on-error: true
         env:

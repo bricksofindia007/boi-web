@@ -58,10 +58,7 @@ jobs:
           EMERGENCY_CLASS: ${{ inputs.emergency_class }}
           EMERGENCY_REASON: ${{ inputs.emergency_reason }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/deploy-gate.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/1.sh"
       - if: always()
         continue-on-error: true
         env:
@@ -114,44 +111,30 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db prompts/drafting-text.ts prompts/news-writer-rules.json
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/2.sh"
 
       - name: Task 8
         env:
           BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          node scripts/build/write-drafting-text.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/3.sh"
 
       - name: Task 9
         env:
           BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
-          set +o pipefail
-          node scripts/build/write-news-writer-rules.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/4.sh"
 
       - name: Next.js build
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          npm run build
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/5.sh"
 
       - name: OpenNext Cloudflare build
         env:
           BOI_PRODUCTION_NO_STORAGE: '1'
           NEXT_PUBLIC_BOI_NO_STORAGE: '1'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" <<'QUIET'
-          set +o pipefail
-          npx opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 11" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/6.sh"
 
       - name: Task 12
         uses: actions/cache/restore@v4
@@ -163,27 +146,18 @@ jobs:
 
       - name: Task 13
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" <<'QUIET'
-          set +o pipefail
-          node .github/scripts/keep-release-files.mjs copy --store "$RUNNER_TEMP/release-static-store" --static .open-next/assets/_next/static --build-id "$(cat .open-next/assets/BUILD_ID 2>/dev/null || true)"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 13" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/7.sh"
 
       - name: Task 14
         env:
           BOI_DRAFTING_TEXT_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/drafting-text.ts
           BOI_NEWS_WRITER_RULES_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/news-writer-rules.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
-          set +o pipefail
-          node scripts/build/check-drafting-text.mjs .open-next/assets .next/static
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/8.sh"
 
       - name: Task 15
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" <<'QUIET'
-          set +o pipefail
-          node .github/scripts/keep-release-files.mjs store --store "$RUNNER_TEMP/release-static-store" --build-id "$(cat .open-next/assets/BUILD_ID 2>/dev/null || true)" --from .next/static
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 15" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/9.sh"
 
       - name: Task 16
         uses: actions/cache/save@v4
@@ -201,19 +175,13 @@ jobs:
           TURNSTILE_SECRET_KEY:   ${{ secrets.TURNSTILE_SECRET_KEY }}
           SECRETS_FILE:           ${{ runner.temp }}/worker-secrets.json
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 17" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/worker-secrets.mjs production
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 17" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/10.sh"
       - name: wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN:   ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID:  ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 18" <<'QUIET'
-          set +o pipefail
-          if [ -s "$RUNNER_TEMP/worker-secrets.json" ]; then npx wrangler deploy --secrets-file "$RUNNER_TEMP/worker-secrets.json"; else npx wrangler deploy; fi
-          QUIET
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 18" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/11.sh"
       - name: Task 19
         if: always()
         run: rm -f "$RUNNER_TEMP/worker-secrets.json"
@@ -222,52 +190,7 @@ jobs:
         env:
           BOI_MONITOR_KEY: ${{ secrets.BOI_MONITOR_KEY }}
         run: |
-          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 20" <<'QUIET'
-          set +o pipefail
-          FAIL=0
-          UNVERIFIED=0
-          for host in bricksofindia.com www.bricksofindia.com; do
-            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://$host/")
-            if [ "$HTTP_STATUS" = "301" ] || [ "$HTTP_STATUS" = "308" ]; then
-              echo "OK: http://$host -> HTTP $HTTP_STATUS (redirect)"
-            elif [ "$HTTP_STATUS" = "403" ]; then
-              echo "CHECKED OUTSIDE THE RUNNER: http://$host (runner blocked)"
-            else
-              echo "::error::http://$host did not redirect to https (got HTTP $HTTP_STATUS, expected 301/308)"
-              FAIL=1
-            fi
-          done
-
-          HTTPS_STATUS=$(curl -s -H "X-BOI-Monitor: $BOI_MONITOR_KEY" -o /dev/null -w "%{http_code}" "https://bricksofindia.com/")
-          if [ "$HTTPS_STATUS" = "200" ]; then
-            echo "OK: https://bricksofindia.com/ -> HTTP 200"
-          elif [ "$HTTPS_STATUS" = "403" ]; then
-            echo "UNVERIFIED: https://bricksofindia.com/ -> HTTP 403 from the runner (runner blocked, not a site answer)"
-            UNVERIFIED=$((UNVERIFIED+1))
-          else
-            echo "::error::https://bricksofindia.com/ returned HTTP $HTTPS_STATUS, expected 200"
-            FAIL=1
-          fi
-
-          WWW=$(curl -s -H "X-BOI-Monitor: $BOI_MONITOR_KEY" -o /dev/null -w "%{http_code} %{redirect_url}" "https://www.bricksofindia.com/")
-          WWW_STATUS=${WWW%% *}
-          WWW_TARGET=${WWW#* }
-          if { [ "$WWW_STATUS" = "301" ] || [ "$WWW_STATUS" = "308" ]; } && [ "$WWW_TARGET" = "https://bricksofindia.com/" ]; then
-            echo "OK: https://www.bricksofindia.com/ -> HTTP $WWW_STATUS to https://bricksofindia.com/"
-          elif [ "$WWW_STATUS" = "403" ]; then
-            echo "UNVERIFIED: https://www.bricksofindia.com/ -> HTTP 403 from the runner (runner blocked, not a site answer)"
-            UNVERIFIED=$((UNVERIFIED+1))
-          else
-            echo "::error::https://www.bricksofindia.com/ returned HTTP $WWW_STATUS to '$WWW_TARGET', expected 301/308 to https://bricksofindia.com/"
-            FAIL=1
-          fi
-          echo "Smoke test result: FAIL=$FAIL UNVERIFIED=$UNVERIFIED (UNVERIFIED checks need the laptop check in the evidence folder)"
-          if [ "$UNVERIFIED" -gt 0 ]; then
-            echo "::error::$UNVERIFIED smoke check(s) UNVERIFIED (runner blocked); the step fails until they are checked from outside the runner"
-            FAIL=1
-          fi
-          exit $FAIL
-          QUIET
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 20" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/12.sh"
       - name: Task 21
         continue-on-error: true
         env:
@@ -275,10 +198,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           MODE: apply
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 21" <<'QUIET'
-          set +o pipefail
-          CURRENT_BUILD_ID="$(cat .open-next/assets/BUILD_ID)" node scripts/ci/r2-prune-builds.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 21" < "$GITHUB_WORKSPACE/scripts/steps/deploy-cloudflare/13.sh"
       - if: always()
         continue-on-error: true
         env:

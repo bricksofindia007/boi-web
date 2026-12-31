@@ -22,30 +22,17 @@ jobs:
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 3" <<'QUIET'
-          set +o pipefail
-          if [ -z "$STAGING_DB_URL" ]; then echo "STAGING_DB_URL is not set"; exit 1; fi
-          if printf '%s' "$STAGING_DB_URL" | grep -q 'hqpaiarhmiocmjrzjhtw'; then echo "address is the production project; stopped"; exit 1; fi
-          echo "staging address check passed (value not printed)"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 3" < "$GITHUB_WORKSPACE/scripts/steps/staging-drafts-seed/1.sh"
       - name: Task 4
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client > /dev/null
-          psql "$STAGING_DB_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/ci/seed-staging-stale-drafts.sql
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/staging-drafts-seed/2.sh"
       - name: Task 5
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          psql "$STAGING_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select 'eligible_drafts|' || count(*) from public.pending_drafts where status = 'draft' and ((draft_format = 'news' and created_at < '2026-10-04 03:54:00+00') or (draft_format = 'review' and created_at < '2026-09-18 03:54:00+00'));"
-          psql "$STAGING_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select 'marker_rows|' || count(*) from public.pending_drafts where discard_reason = 'stale backlog';"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/staging-drafts-seed/3.sh"
       - if: always()
         continue-on-error: true
         env:

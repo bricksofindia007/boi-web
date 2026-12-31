@@ -27,10 +27,7 @@ jobs:
           node-version: '20'
       - name: Task 4
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/g19-comments-scan.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 4" < "$GITHUB_WORKSPACE/scripts/steps/g19-comments-scan/1.sh"
       - name: Task 5
         uses: actions/upload-artifact@v4
         with:

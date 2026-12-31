@@ -58,9 +58,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2_qp_condensed.md codex/BOI_Codex_v2_qp_trimmed.md prompts/quiet-panic-system.txt prompts/quiet-panic-persona.txt prompts/quiet-panic-reference-scripts.json
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/video-script-gen-test-quiet-panic/1.sh"
 
       - name: Task 7
         working-directory: scripts/video
@@ -83,34 +81,7 @@ jobs:
           ORIGINAL_SCRIPT: ${{ inputs.original_script }}
           REJECTION_REASON: ${{ inputs.rejection_reason }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          python - <<'PYEOF'
-          import json
-          import os
-
-          from quiet_panic_script_gen import generate_quiet_panic_script
-
-          candidate = {
-              'set_number': os.environ['SET_NUMBER'],
-              'set_title': os.environ['SET_TITLE'],
-              'price_inr': float(os.environ['PRICE_INR']),
-              'pieces': int(os.environ['PIECES']) if os.environ.get('PIECES') else None,
-              'theme': os.environ.get('THEME') or None,
-          }
-
-          original_script = os.environ.get('ORIGINAL_SCRIPT', '').strip()
-          rejection_reason = os.environ.get('REJECTION_REASON', '').strip()
-          revision_context = None
-          if original_script and rejection_reason:
-              revision_context = {'original_script': original_script, 'rejection_reason': rejection_reason}
-              print('=== REVISION MODE ===')
-          else:
-              print('=== FRESH MODE ===')
-
-          segments = generate_quiet_panic_script(candidate, revision_context=revision_context)
-          print(json.dumps(segments, indent=2))
-          PYEOF
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/video-script-gen-test-quiet-panic/2.sh"
 
       - name: Store repair detail for review
         if: always()

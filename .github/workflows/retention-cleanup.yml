@@ -39,16 +39,11 @@ jobs:
         id: retention
         continue-on-error: true
         env:
+          QV1: ${{ inputs.dry_run }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            node scripts/retention-cleanup.mjs --dry-run
-          else
-            node scripts/retention-cleanup.mjs
-          fi
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/retention-cleanup/1.sh"
 
       - name: Send failure alert
         if: steps.retention.outcome == 'failure'
@@ -59,20 +54,14 @@ jobs:
           WORKFLOW_NAME:  retention-cleanup
           STEP_OUTCOMES:  '{"Run retention-cleanup.mjs": "${{ steps.retention.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/retention-cleanup/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.retention.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          if [ "${{ steps.retention.outcome }}" = "failure" ]; then
-            echo "::error::retention-cleanup.mjs failed -- see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "retention-cleanup.mjs completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/retention-cleanup/3.sh"
 
       - name: Store repair detail for review
         if: always()

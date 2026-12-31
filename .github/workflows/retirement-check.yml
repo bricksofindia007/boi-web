@@ -55,11 +55,10 @@ jobs:
       - name: Task 5
         id: check
         continue-on-error: true
+        env:
+          QV1: ${{ inputs.dry_run == true && '--dry-run' || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          npx tsx scripts/retirement-check.mjs ${{ inputs.dry_run == true && '--dry-run' || '' }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/retirement-check/1.sh"
 
       - name: Send failure alert
         if: steps.check.outcome == 'failure'
@@ -70,22 +69,14 @@ jobs:
           WORKFLOW_NAME:  retirement-check
           STEP_OUTCOMES:  '{"Check + correct retired-set live verdicts": "${{ steps.check.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/retirement-check/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.check.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          if [ "${{ steps.check.outcome }}" = "failure" ]; then
-            echo "::error::retirement-check.mjs failed — see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "retirement-check.mjs completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/retirement-check/3.sh"
       - if: always()
         continue-on-error: true
         env:

@@ -34,44 +34,29 @@ jobs:
           cache: npm
       - run: npm ci
       - run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" <<'QUIET'
-          set +o pipefail
-          npx vitest run tests/boi-scheduler.test.ts tests/boi-scheduler-dispatch.test.ts tests/check-scheduler-crons.test.ts
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 5" < "$GITHUB_WORKSPACE/scripts/steps/deploy-scheduler/1.sh"
       - name: Task 6
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          if grep -q "REPLACE_WITH_" workers/boi-scheduler/wrangler.jsonc; then
-            echo "::error::KV namespace IDs are still placeholders (#263). Nothing deployed."; exit 1; fi
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/deploy-scheduler/2.sh"
       - name: Task 7
         env:
+          QV1: ${{ inputs.target == 'staging' && '--env staging' || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" <<'QUIET'
-          set +o pipefail
-          npx wrangler deploy --config workers/boi-scheduler/wrangler.jsonc ${{ inputs.target == 'staging' && '--env staging' || '' }}
-          QUIET
+          QUIET_DETAIL=1 bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 7" < "$GITHUB_WORKSPACE/scripts/steps/deploy-scheduler/3.sh"
       - name: Task 8
         if: inputs.target == 'production'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          node scripts/ci/check-scheduler-crons.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/deploy-scheduler/4.sh"
       - name: Health check
+        env:
+          QV1: ${{ inputs.target == 'staging' && 'boi-scheduler-staging' || 'boi-scheduler' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
-          set +o pipefail
-          sleep 5
-          sub=${{ inputs.target == 'staging' && 'boi-scheduler-staging' || 'boi-scheduler' }}
-          echo "Check https://$sub.<account-subdomain>.workers.dev/health (subdomain printed by wrangler above)"
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" < "$GITHUB_WORKSPACE/scripts/steps/deploy-scheduler/5.sh"
       - if: always()
         continue-on-error: true
         env:

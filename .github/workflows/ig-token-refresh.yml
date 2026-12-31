@@ -184,8 +184,6 @@ jobs:
           python3 - <<'PY'
           import os, resend
 
-          # Strip a byte-order mark (U+FEFF) from the secret: copied values can carry one, which breaks the auth header.
-          # The other notifiers strip it too.
           try:
               resend.api_key = os.environ['RESEND_API_KEY'].lstrip('﻿').strip()
               result = resend.Emails.send({
@@ -196,9 +194,6 @@ jobs:
               })
               print(f'[alert] Email sent. ID: {result.get("id")}')
           except Exception as exc:
-              # If the alert itself breaks, leave a loud, specific trace instead
-              # of the original workflow failure going unexplained with no signal
-              # at all in either the log or the inbox.
               print(f'[alert] FAILED TO SEND ALERT EMAIL: {type(exc).__name__}: {exc}')
               raise
           PY

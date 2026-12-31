@@ -48,12 +48,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" <<'QUIET'
-          set +o pipefail
-          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 6" < "$GITHUB_WORKSPACE/scripts/steps/social-automation/1.sh"
       - name: Install Python dependencies
         run: pip install -r social-automation/requirements.txt
 
@@ -61,9 +56,7 @@ jobs:
         env:
           BOI_JOBS_READ_TOKEN: ${{ secrets.BOI_JOBS_READ_TOKEN }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --fetch cd571f29b0a18ce25a0e47e9c7ebfd9afb0000db codex/BOI_Codex_v2.md prompts/social-system.txt prompts/caption-scope-note.txt prompts/caption-disclaimer.txt
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/social-automation/2.sh"
 
       - name: Task 9
         working-directory: social-automation
@@ -73,10 +66,7 @@ jobs:
           BOI_SOCIAL_SCOPE_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/caption-scope-note.txt
           BOI_SOCIAL_DISCLAIMER_PATH: ${{ runner.temp }}/boi-jobs-files/prompts/caption-disclaimer.txt
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" <<'QUIET'
-          set +o pipefail
-          python -m unittest test_indian_price -v
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 9" < "$GITHUB_WORKSPACE/scripts/steps/social-automation/3.sh"
 
       - name: Task 10
         working-directory: social-automation
@@ -95,10 +85,7 @@ jobs:
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          python pipeline.py
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/social-automation/4.sh"
       - if: always()
         continue-on-error: true
         env:

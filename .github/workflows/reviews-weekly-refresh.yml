@@ -56,10 +56,10 @@ jobs:
       - name: Task 5
         id: refresh
         continue-on-error: true
+        env:
+          QV1: ${{ inputs.dry_run == true && '--dry-run' || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          npx tsx scripts/reviews-source-refresh.mjs ${{ inputs.dry_run == true && '--dry-run' || '' }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/reviews-weekly-refresh/1.sh"
 
       - name: Send failure alert
         if: steps.refresh.outcome == 'failure'
@@ -70,20 +70,14 @@ jobs:
           WORKFLOW_NAME:  reviews-weekly-refresh
           STEP_OUTCOMES:  '{"Re-verify published reviews + discover new candidates": "${{ steps.refresh.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" <<'QUIET'
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q2" < "$GITHUB_WORKSPACE/scripts/steps/reviews-weekly-refresh/2.sh"
 
       - name: Task 7
         if: always()
+        env:
+          QV1: ${{ steps.refresh.outcome }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          if [ "${{ steps.refresh.outcome }}" = "failure" ]; then
-            echo "::error::reviews-source-refresh.mjs failed — see step log above; alert email already sent"
-            exit 1
-          fi
-          echo "reviews-source-refresh.mjs completed successfully."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/reviews-weekly-refresh/3.sh"
 
       - name: Store repair detail for review
         if: always()

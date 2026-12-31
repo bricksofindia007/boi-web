@@ -86,9 +86,7 @@ jobs:
           APPROVE_AVAILABLE: ${{ github.event.inputs.approve_available || '' }}
           APPROVE_PRODUCTS: ${{ github.event.inputs.approve_products || '' }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" <<'QUIET'
-          npx tsx scripts/scrape-now.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q1" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/1.sh"
 
       - name: Task 7
         if: always() && steps.scrape.outcome == 'success'
@@ -101,35 +99,30 @@ jobs:
       - name: Task 8
         if: always()
         env:
+          QV1: ${{ github.run_id }}
           BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
         continue-on-error: true
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" <<'QUIET'
-          set +o pipefail
-          bash scripts/ci/push-to-boi-ops.sh out/scrape-run scrape-run/${{ github.run_id }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 8" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/2.sh"
 
       - name: Task 9
         if: always() && steps.scrape.outcome == 'success'
         continue-on-error: true
         env:
+          QV1: ${{ runner.temp }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" <<'QUIET'
-          npx tsx scripts/scraper-contract-dryrun.mjs --from-cache "${{ runner.temp }}/contract-cache" --out out/match-audit
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q3" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/3.sh"
 
       - name: Task 10
         if: always() && steps.scrape.outcome == 'success'
         env:
+          QV1: ${{ github.run_id }}
           BOI_OPS_TOKEN: ${{ secrets.BOI_OPS_TOKEN }}
         continue-on-error: true
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" <<'QUIET'
-          set +o pipefail
-          bash scripts/ci/push-to-boi-ops.sh out/match-audit match-audit/${{ github.run_id }}
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 10" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/4.sh"
 
       - name: Task 11
         id: notify
@@ -139,9 +132,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q5" <<'QUIET'
-          npx tsx scripts/indexnow-sync-sets.ts
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q5" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/5.sh"
 
       - name: Task 12
         if: always()
@@ -149,9 +140,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q6" <<'QUIET'
-          npx tsx scripts/report-store-prices.ts
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q6" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/6.sh"
 
       - name: Task 13
         id: freshness
@@ -161,17 +150,12 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q7" <<'QUIET'
-          npx tsx scripts/check-price-freshness.ts
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q7" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/7.sh"
 
       - name: Task 14
         if: steps.notify.outcome == 'failure'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" <<'QUIET'
-          set +o pipefail
-          echo "::warning title=IndexNow notify failed::Prices were written; the search-engine notify step failed. The price scrape result is unchanged. See the 'Sync new/changed sets to IndexNow' step log."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task 14" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/8.sh"
 
       - name: Send failure alert
         if: steps.scrape.outcome == 'failure' || steps.freshness.outcome == 'failure'
@@ -182,24 +166,16 @@ jobs:
           WORKFLOW_NAME:  scrape-prices
           STEP_OUTCOMES:  '{"Run Shopify scraper": "${{ steps.scrape.outcome }}", "Check price freshness": "${{ steps.freshness.outcome }}"}'
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q9" <<'QUIET'
-          node scripts/workflow-failure-notify.mjs
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q9" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/9.sh"
 
       - name: Task 16
         if: always()
+        env:
+          QV1: ${{ steps.scrape.outcome }}
+          QV2: ${{ steps.freshness.outcome }}
+          QV3: ${{ steps.scrape.outputs.held_stores }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q10" <<'QUIET'
-          if [ "${{ steps.scrape.outcome }}" = "failure" ] || [ "${{ steps.freshness.outcome }}" = "failure" ]; then
-            echo "::error::scrape or freshness check failed -- see step logs above; alert email already sent"
-            exit 1
-          fi
-          if [ -n "${{ steps.scrape.outputs.held_stores }}" ]; then
-            echo "::error::pre-write stop held: ${{ steps.scrape.outputs.held_stores }} (nothing written for it; alert email already sent)"
-            exit 1
-          fi
-          echo "Scrape and freshness check passed."
-          QUIET
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-quiet.sh" "task q10" < "$GITHUB_WORKSPACE/scripts/steps/scrape-prices/10.sh"
 
       - name: Store repair detail for review
         if: always()
