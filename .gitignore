@@ -105,3 +105,10 @@ __pycache__/
 /tests/review-pair-forwards.test.ts
 /tests/review-publish-gate.test.ts
 
+
+# Local env and credential files (order 164 item 6 b): never commit. .env.example stays tracked.
+.env
+.env.*
+!.env.example
+service-account.json
+credentials.json
