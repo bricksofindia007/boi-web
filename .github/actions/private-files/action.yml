@@ -18,4 +18,4 @@ runs:
         PLACE_PATHS: ${{ inputs.paths }}
       run: |
         set -euf -o pipefail
-        bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --place 8cf82de6fc612d1a102e2a87564acd7e76639db7 $PLACE_PATHS
+        bash "$GITHUB_WORKSPACE/scripts/private-job/start.sh" --place f8a492ddb89261fb2adecf3ea4370fd830015b2f $PLACE_PATHS
